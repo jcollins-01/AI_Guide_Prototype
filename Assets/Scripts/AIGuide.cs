@@ -517,6 +517,9 @@ public class AIGuide : MonoBehaviour
                     camSystem.overheadImageBase64,
                     camSystem.overheadMaskBase64
                 );
+
+                // TEMP: Check the dynamic context
+                Debug.Log(dynamicContext);
             }
         }
     }

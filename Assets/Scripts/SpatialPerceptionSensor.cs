@@ -8,6 +8,11 @@ public class SpatialPerceptionSensor : MonoBehaviour
 {
     public float viewRadius = 30.0f;
     public LayerMask interactableLayer;
+
+    // Optional: assign only if specific objects within Key Items (or another layer) are hazards.
+    // If left at 0, it falls back to interactableLayer ("Key Items").
+    public LayerMask hazardLayer;
+
     public Transform playerHeadset;
     public Transform playerHandRight;
 
@@ -16,6 +21,15 @@ public class SpatialPerceptionSensor : MonoBehaviour
 
     CameraSystem camSystem;
     public Material unlitMaskMaterialBase;
+
+    void Awake()
+    {
+        // Default interactableLayer to "Key Items" if unassigned in the Inspector
+        if (interactableLayer.value == 0)
+        {
+            interactableLayer = LayerMask.GetMask("Key Items");
+        }
+    }
 
     void Start()
     {
@@ -51,6 +65,64 @@ public class SpatialPerceptionSensor : MonoBehaviour
 
             activeAnchors[id].lastKnownPosition = obj.transform.position;
         }
+    }
+
+    public bool IsKeyItem(GameObject obj)
+    {
+        if (obj == null) return false;
+        LayerMask keyItemsMask = LayerMask.GetMask("Key Items");
+        return (keyItemsMask.value & (1 << obj.layer)) != 0;
+    }
+
+    public bool IsObjectHazard(GameObject obj)
+    {
+        if (obj == null) return false;
+
+        // Use explicit hazardLayer if set; otherwise treat objects in interactableLayer ("Key Items") as matching
+        LayerMask activeMask = hazardLayer.value != 0 ? hazardLayer : interactableLayer;
+        return (activeMask.value & (1 << obj.layer)) != 0;
+    }
+
+    public bool CanPlayerCollide(GameObject obj)
+    {
+        if (obj == null) return false;
+
+        Collider col = obj.GetComponent<Collider>();
+        if (col == null)
+        {
+            col = obj.GetComponentInChildren<Collider>();
+        }
+
+        // A non-trigger, enabled collider indicates a solid physics surface
+        return col != null && col.enabled && !col.isTrigger;
+    }
+
+    public Vector3 GetAnchorDimensions(ObjectAnchor obj)
+    {
+        if (obj == null || obj.gameObjectReference == null)
+            return Vector3.zero;
+
+        GameObject go = obj.gameObjectReference;
+
+        Collider col = go.GetComponent<Collider>();
+        if (col != null)
+        {
+            return col.bounds.size;
+        }
+
+        Renderer rend = go.GetComponent<Renderer>();
+        if (rend != null)
+        {
+            return rend.bounds.size;
+        }
+
+        return go.transform.lossyScale;
+    }
+
+    public string FormatDimensions(Vector3 size)
+    {
+        // X = Width, Y = Height, Z = Depth
+        return $"{size.x:F2}m W x {size.y:F2}m H x {size.z:F2}m D";
     }
 
     // Call this from AI Guide right before talking to the LLM
@@ -113,7 +185,7 @@ public class SpatialPerceptionSensor : MonoBehaviour
 
         return Vector3.Distance(playerHandRight.position, obj.gameObjectReference.transform.position);
     }
-    
+
     // Helper function specifically to get hand distances while grabbing and check if we've sucessfully grabbed an anchor object
     public float GetHandDistanceToTargetByName(string targetName)
     {
@@ -138,7 +210,7 @@ public class SpatialPerceptionSensor : MonoBehaviour
             }
         }
 
-        // If the object isn't found in the dictionary, return a massive distance 
+        // If the object isn't found in the dictionary, return a massive distance
         // so it never accidentally triggers a false "success" state
         return float.MaxValue;
     }
@@ -260,11 +332,20 @@ public class SpatialPerceptionSensor : MonoBehaviour
 
             if (GetAnchorPlayerDistance(anchor) <= viewRadius)
             {
+                Vector3 dims = GetAnchorDimensions(anchor);
+                bool canCollide = CanPlayerCollide(anchor.gameObjectReference);
+                bool isKeyItem = IsKeyItem(anchor.gameObjectReference);
+                bool isHazard = IsObjectHazard(anchor.gameObjectReference);
+
                 sb.AppendLine($"- Registry Name: {anchor.technicalName}");
                 sb.AppendLine($"  Distance to Player: {GetAnchorPlayerDistance(anchor):F2}m");
                 sb.AppendLine($"  Distance to Player's Right Hand: {GetAnchorHandDistance(anchor):F2}m");
                 sb.AppendLine($"  Vertical Offset from Player's Right Hand: {GetAnchorHandVerticalOffset(anchor)}");
                 sb.AppendLine($"  Relative Angle to Player: {GetAnchorRelativeAngle(anchor):F0}° (0=Front, 90=Right, 180=Back, 270=Left)");
+                sb.AppendLine($"  Dimensions (W x H x D): {FormatDimensions(dims)}");
+                sb.AppendLine($"  Can Player Collide: {(canCollide ? "Yes" : "No")}");
+                sb.AppendLine($"  Is Key Item: {(isKeyItem ? "Yes" : "No")}");
+                sb.AppendLine($"  Is Hazard: {(isHazard ? "Yes" : "No")}");
                 sb.AppendLine($"  Mask Color ID: #{ColorUtility.ToHtmlStringRGBA(anchor.uniqueColorID)}");
                 if (anchor.userAliases.Count > 0)
                 {
@@ -299,8 +380,17 @@ public class SpatialPerceptionSensor : MonoBehaviour
         foreach (var kvp in activeAnchors)
         {
             ObjectAnchor anchor = kvp.Value;
+            Vector3 dims = GetAnchorDimensions(anchor);
+            bool canCollide = CanPlayerCollide(anchor.gameObjectReference);
+            bool isKeyItem = IsKeyItem(anchor.gameObjectReference);
+            bool isHazard = IsObjectHazard(anchor.gameObjectReference);
+
             sb.AppendLine($"- Registry Name: {anchor.technicalName}");
             sb.AppendLine($"  Distance to Player: {GetAnchorPlayerDistance(anchor):F2}m");
+            sb.AppendLine($"  Dimensions (W x H x D): {FormatDimensions(dims)}");
+            sb.AppendLine($"  Can Player Collide: {(canCollide ? "Yes" : "No")}");
+            sb.AppendLine($"  Is Key Item: {(isKeyItem ? "Yes" : "No")}");
+            sb.AppendLine($"  Is Hazard: {(isHazard ? "Yes" : "No")}");
             //sb.AppendLine($"  Distance to Player's Right Hand: {GetAnchorHandDistance(anchor):F2}m");
             //sb.AppendLine($"  Vertical Offset from Player's Right Hand: {GetAnchorHandVerticalOffset(anchor)}");
             //sb.AppendLine($"  Relative Angle to Player: {GetAnchorRelativeAngle(anchor):F0}° (0=Front, 90=Right, 180=Back, 270=Left)");
