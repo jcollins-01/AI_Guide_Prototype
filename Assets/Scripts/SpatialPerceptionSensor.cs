@@ -67,6 +67,11 @@ public class SpatialPerceptionSensor : MonoBehaviour
         }
     }
 
+    public string FormatWorldCoordinates(Vector3 pos)
+    {
+        return $"({pos.x:F2}, {pos.y:F2}, {pos.z:F2})";
+    }
+
     public bool IsKeyItem(GameObject obj)
     {
         if (obj == null) return false;
@@ -159,31 +164,36 @@ public class SpatialPerceptionSensor : MonoBehaviour
         return activeAnchors.Count;
     }
 
-    public float GetAnchorPlayerDistance(ObjectAnchor obj)
+    private float GetDistanceToOrigin(ObjectAnchor obj, Transform origin)
     {
+        if (obj == null || obj.gameObjectReference == null || origin == null)
+            return float.MaxValue;
+
         Collider col = obj.gameObjectReference.GetComponent<Collider>();
         if (col != null)
         {
-            // Gets the closest point on the collider to the headset
-            Vector3 closestPoint = col.ClosestPoint(playerHeadset.position);
-            return Vector3.Distance(playerHeadset.position, closestPoint);
+            // Gets the closest point on the collider to the origin transform
+            Vector3 closestPoint = col.ClosestPoint(origin.position);
+            return Vector3.Distance(origin.position, closestPoint);
         }
 
         // Fallback just in case the object has no collider
-        return Vector3.Distance(playerHeadset.position, obj.gameObjectReference.transform.position);
+        return Vector3.Distance(origin.position, obj.gameObjectReference.transform.position);
+    }
+
+    public float GetAnchorPlayerDistance(ObjectAnchor obj)
+    {
+        return GetDistanceToOrigin(obj, playerHeadset);
     }
 
     public float GetAnchorHandDistance(ObjectAnchor obj)
     {
-        Collider col = obj.gameObjectReference.GetComponent<Collider>();
-        if (col != null)
-        {
-            // Gets the closest point on the collider to the hand
-            Vector3 closestPoint = col.ClosestPoint(playerHandRight.position);
-            return Vector3.Distance(playerHandRight.position, closestPoint);
-        }
+        return GetAnchorRightHandDistance(obj);
+    }
 
-        return Vector3.Distance(playerHandRight.position, obj.gameObjectReference.transform.position);
+    public float GetAnchorRightHandDistance(ObjectAnchor obj)
+    {
+        return GetDistanceToOrigin(obj, playerHandRight);
     }
 
     // Helper function specifically to get hand distances while grabbing and check if we've sucessfully grabbed an anchor object
@@ -248,6 +258,19 @@ public class SpatialPerceptionSensor : MonoBehaviour
 
     public float GetAnchorRelativeAngle(ObjectAnchor obj)
     {
+        return GetAnchorRelativeAngleToTarget(obj, playerHeadset);
+    }
+
+    public float GetAnchorRightHandRelativeAngle(ObjectAnchor obj)
+    {
+        return GetAnchorRelativeAngleToTarget(obj, playerHandRight);
+    }
+
+    public float GetAnchorRelativeAngleToTarget(ObjectAnchor obj, Transform originTransform)
+    {
+        if (obj == null || obj.gameObjectReference == null || originTransform == null)
+            return 0f;
+
         // Default to the transform position
         Vector3 targetPos = obj.gameObjectReference.transform.position;
 
@@ -255,19 +278,22 @@ public class SpatialPerceptionSensor : MonoBehaviour
         Collider col = obj.gameObjectReference.GetComponent<Collider>();
         if (col != null)
         {
-            targetPos = col.ClosestPoint(playerHeadset.position);
+            targetPos = col.ClosestPoint(originTransform.position);
         }
 
-        // Get the direction from the player's headset to the object
-        Vector3 directionToTarget = targetPos - playerHeadset.position;
+        // Get the direction from the reference transform to the object
+        Vector3 directionToTarget = targetPos - originTransform.position;
 
         // Flatten the Y-axis so height differences don't skew the angle
         directionToTarget.y = 0;
-        Vector3 forward = playerHeadset.forward;
+        Vector3 forward = originTransform.forward;
         forward.y = 0;
 
+        if (directionToTarget.sqrMagnitude < 0.0001f || forward.sqrMagnitude < 0.0001f)
+            return 0f;
+
         // Calculate the signed angle (-180 to 180 degrees) around the Up axis
-        float angle = Vector3.SignedAngle(forward, directionToTarget, Vector3.up);
+        float angle = Vector3.SignedAngle(forward.normalized, directionToTarget.normalized, Vector3.up);
 
         // Normalize to a 0-360 degree range for easier LLM interpretation
         if (angle < 0)
@@ -338,10 +364,12 @@ public class SpatialPerceptionSensor : MonoBehaviour
                 bool isHazard = IsObjectHazard(anchor.gameObjectReference);
 
                 sb.AppendLine($"- Registry Name: {anchor.technicalName}");
+                sb.AppendLine($"  World Coordinates: {FormatWorldCoordinates(anchor.lastKnownPosition)}");
                 sb.AppendLine($"  Distance to Player: {GetAnchorPlayerDistance(anchor):F2}m");
-                sb.AppendLine($"  Distance to Player's Right Hand: {GetAnchorHandDistance(anchor):F2}m");
+                sb.AppendLine($"  Distance to Player's Right Hand: {GetAnchorRightHandDistance(anchor):F2}m");
                 sb.AppendLine($"  Vertical Offset from Player's Right Hand: {GetAnchorHandVerticalOffset(anchor)}");
                 sb.AppendLine($"  Relative Angle to Player: {GetAnchorRelativeAngle(anchor):F0}° (0=Front, 90=Right, 180=Back, 270=Left)");
+                sb.AppendLine($"  Relative Angle to Right Hand: {GetAnchorRightHandRelativeAngle(anchor):F0}° (0=Forward, 90=Right, 180=Back, 270=Left)");
                 sb.AppendLine($"  Dimensions (W x H x D): {FormatDimensions(dims)}");
                 sb.AppendLine($"  Can Player Collide: {(canCollide ? "Yes" : "No")}");
                 sb.AppendLine($"  Is Key Item: {(isKeyItem ? "Yes" : "No")}");
@@ -386,12 +414,15 @@ public class SpatialPerceptionSensor : MonoBehaviour
             bool isHazard = IsObjectHazard(anchor.gameObjectReference);
 
             sb.AppendLine($"- Registry Name: {anchor.technicalName}");
+            sb.AppendLine($"  World Coordinates: {FormatWorldCoordinates(anchor.lastKnownPosition)}");
             sb.AppendLine($"  Distance to Player: {GetAnchorPlayerDistance(anchor):F2}m");
+            sb.AppendLine($"  Distance to Player's Right Hand: {GetAnchorHandDistance(anchor):F2}m");
+            sb.AppendLine($"  Relative Angle to Right Hand: {GetAnchorRightHandRelativeAngle(anchor):F0}° (0=Forward, 90=Right, 180=Back, 270=Left)");
             sb.AppendLine($"  Dimensions (W x H x D): {FormatDimensions(dims)}");
             sb.AppendLine($"  Can Player Collide: {(canCollide ? "Yes" : "No")}");
             sb.AppendLine($"  Is Key Item: {(isKeyItem ? "Yes" : "No")}");
             sb.AppendLine($"  Is Hazard: {(isHazard ? "Yes" : "No")}");
-            //sb.AppendLine($"  Distance to Player's Right Hand: {GetAnchorHandDistance(anchor):F2}m");
+            //sb.AppendLine($"  Distance to Player's Right Hand: {GetAnchorRightHandDistance(anchor):F2}m");
             //sb.AppendLine($"  Vertical Offset from Player's Right Hand: {GetAnchorHandVerticalOffset(anchor)}");
             //sb.AppendLine($"  Relative Angle to Player: {GetAnchorRelativeAngle(anchor):F0}° (0=Front, 90=Right, 180=Back, 270=Left)");
             //sb.AppendLine($"  Mask Color ID: #{ColorUtility.ToHtmlStringRGBA(anchor.uniqueColorID)}");
