@@ -914,7 +914,7 @@ public class RealtimeGuideClient : MonoBehaviour
                     // LOGGER HOOK: User speech transcribed - call with the transcript this time
                     InteractionLogger.Instance?.OnUserFinishedSpeaking(userTranscript);
                     // SENSOR HOOK: Save transcript and update last-spoke timestamp
-                    //UserStateSensor.Instance?.RecordUserSpeech(userTranscript)
+                    UserStateSensor.Instance?.RecordUserSpeech(userTranscript);
                     break;
 
                 case "response.created":

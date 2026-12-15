@@ -520,6 +520,7 @@ public class AIGuide : MonoBehaviour
 
                 // TEMP: Check the dynamic context
                 Debug.Log(dynamicContext);
+                Debug.Log("User State: " + UserStateSensor.Instance.LatestState.ToFormattedContextString());
             }
         }
     }
