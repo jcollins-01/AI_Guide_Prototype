@@ -1318,6 +1318,9 @@ MonoBehaviour:
   interactableLayer:
     serializedVersion: 2
     m_Bits: 8192
+  hazardLayer:
+    serializedVersion: 2
+    m_Bits: 0
   playerHeadset: {fileID: 1972910042}
   playerHandRight: {fileID: 1217395411}
   unlitMaskMaterialBase: {fileID: 2100000, guid: 89ff103c25f32094ca1fd902d47c9c15, type: 2}
@@ -2725,6 +2728,11 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 846239851}
   m_Mesh: {fileID: 10209, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!4 &850004205 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 1676273059980170199, guid: a8fb5a05a2458aa41b1ca1e87b949329, type: 3}
+  m_PrefabInstance: {fileID: 1217395407}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1 &866298052 stripped
 GameObject:
   m_CorrespondingSourceObject: {fileID: 1519508820690634691, guid: b8b364c79b74ff246bd983c54d398cbd, type: 3}
@@ -4438,7 +4446,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 3912404330517653208, guid: a8fb5a05a2458aa41b1ca1e87b949329, type: 3}
       propertyPath: _currentGuideType
-      value: 3
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 3912404330517653208, guid: a8fb5a05a2458aa41b1ca1e87b949329, type: 3}
       propertyPath: legacyHoldToSpeak
@@ -4516,6 +4524,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 515573276153513017, guid: a8fb5a05a2458aa41b1ca1e87b949329, type: 3}
       insertIndex: -1
       addedObject: {fileID: 1687127172}
+    - targetCorrespondingSourceObject: {fileID: 515573276153513017, guid: a8fb5a05a2458aa41b1ca1e87b949329, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1687127179}
     - targetCorrespondingSourceObject: {fileID: 1664173335677098786, guid: a8fb5a05a2458aa41b1ca1e87b949329, type: 3}
       insertIndex: -1
       addedObject: {fileID: 1966064487}
@@ -6148,6 +6159,29 @@ MonoBehaviour:
   participantID: Test
   sessionID: 1
   logFolderName: Logs
+--- !u!114 &1687127179
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1687127165}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ca144a3470797a4468417f400a2c1e58, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  playerHeadset: {fileID: 1972910042}
+  playerHandLeft: {fileID: 850004205}
+  playerHandRight: {fileID: 1217395411}
+  bodyPoseTransform: {fileID: 1966064488}
+  enableGazeRaycast: 1
+  maxGazeDistance: 15
+  gazeRaycastMask:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  maxTranscriptHistory: 20
+  recentQueryWindowSeconds: 5
 --- !u!1001 &1713199595
 PrefabInstance:
   m_ObjectHideFlags: 0

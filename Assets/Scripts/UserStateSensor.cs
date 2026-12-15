@@ -38,23 +38,59 @@ public class UserStateSnapshot
     // Headset gaze vector data
     public GazeSnapshot gaze;
 
-    // Speech & timing data
-    public string lastTranscript;
+    // Most recently completed user query & timing
+    public string currentQuery;
+    public string previousQuery;
     public float lastSpokeTimestamp;
     public float secondsSinceLastSpoke;
     public bool hasSpokenBefore;
+    public bool isRecentQuery;
 
     public string ToJson(bool prettyPrint = false)
     {
         return JsonUtility.ToJson(this, prettyPrint);
     }
 
+    private static float NormalizeSignedAngle(float angle)
+    {
+        angle %= 360f;
+        if (angle > 180f) angle -= 360f;
+        if (angle < -180f) angle += 360f;
+        return angle;
+    }
+
     public string ToFormattedContextString()
     {
+        float pitch = NormalizeSignedAngle(head.eulerAngles.x); // + = down, - = up
+        float yaw = head.eulerAngles.y;                         // 0..360 compass heading
+        float roll = NormalizeSignedAngle(head.eulerAngles.z);  // + = left tilt, - = right tilt
+
+        float absPitch = Mathf.Abs(pitch);
+        float absRoll = Mathf.Abs(roll);
+        float thresholdDeg = 10f;
+
+        string postureLabel;
+        if (absPitch < thresholdDeg && absRoll < thresholdDeg)
+        {
+            postureLabel = "Level";
+        }
+        else if (absPitch >= absRoll)
+        {
+            postureLabel = pitch >= 0f
+                ? $"Looking Down ({absPitch:F1}°)"
+                : $"Looking Up ({absPitch:F1}°)";
+        }
+        else
+        {
+            postureLabel = roll >= 0f
+                ? $"Tilted Left ({absRoll:F1}°)"
+                : $"Tilted Right ({absRoll:F1}°)";
+        }
+
         StringBuilder sb = new StringBuilder();
         sb.AppendLine("CURRENT USER STATE TELEMETRY (Hidden from user):");
-        sb.AppendLine($"- Head Pos: ({head.position.x:F2}, {head.position.y:F2}, {head.position.z:F2}) | Yaw/Pitch/Roll: ({head.eulerAngles.x:F1}, {head.eulerAngles.y:F1}, {head.eulerAngles.z:F1})");
-        sb.AppendLine($"- Left Hand Pos: ({leftHand.position.x:F2}, {leftHand.position.y:F2}, {leftHand.position.z:F2}) | Vel: {leftHand.velocity.magnitude:F2} m/s");
+        //sb.AppendLine($"- Head Pos: ({head.position.x:F2}, {head.position.y:F2}, {head.position.z:F2}) | Yaw/Pitch/Roll: ({head.eulerAngles.x:F1}, {head.eulerAngles.y:F1}, {head.eulerAngles.z:F1})");
+        sb.AppendLine($"- Head Pos: ({head.position.x:F2}, {head.position.y:F2}, {head.position.z:F2}) | Yaw: {yaw:F1}°, Pitch: {pitch:F1}°, Roll: {roll:F1}° [{postureLabel}]"); sb.AppendLine($"- Left Hand Pos: ({leftHand.position.x:F2}, {leftHand.position.y:F2}, {leftHand.position.z:F2}) | Vel: {leftHand.velocity.magnitude:F2} m/s");
         sb.AppendLine($"- Right Hand Pos: ({rightHand.position.x:F2}, {rightHand.position.y:F2}, {rightHand.position.z:F2}) | Vel: {rightHand.velocity.magnitude:F2} m/s");
         sb.AppendLine($"- Body Pos: ({body.position.x:F2}, {body.position.y:F2}, {body.position.z:F2}) | Vel: {body.velocity.magnitude:F2} m/s");
         sb.AppendLine($"- Gaze Origin: ({gaze.origin.x:F2}, {gaze.origin.y:F2}, {gaze.origin.z:F2}) | Dir: ({gaze.direction.x:F2}, {gaze.direction.y:F2}, {gaze.direction.z:F2})");
@@ -66,12 +102,17 @@ public class UserStateSnapshot
 
         if (hasSpokenBefore)
         {
-            sb.AppendLine($"- Last User Speech: \"{lastTranscript}\"");
+            string freshnessTag = isRecentQuery ? "JUST COMPLETED" : "OLDER";
+            sb.AppendLine($"- Latest User Query [{freshnessTag}]: \"{currentQuery}\"");
             sb.AppendLine($"- Time Since Last Spoke: {secondsSinceLastSpoke:F2}s");
+            if (!string.IsNullOrEmpty(previousQuery))
+            {
+                sb.AppendLine($"- Prior User Query: \"{previousQuery}\"");
+            }
         }
         else
         {
-            sb.AppendLine("- Last User Speech: None recorded yet");
+            sb.AppendLine("- Latest User Query: None recorded yet");
             sb.AppendLine("- Time Since Last Spoke: N/A");
         }
 
@@ -99,6 +140,12 @@ public class UserStateSensor : MonoBehaviour
 
     [Header("Speech History")]
     public int maxTranscriptHistory = 20;
+
+    [Header("Query Freshness")]
+    public float recentQueryWindowSeconds = 5.0f;
+
+    public string CurrentQuery { get; private set; } = string.Empty;
+    public string PreviousQuery { get; private set; } = string.Empty;
 
     // Latest bundled state accessible by other scripts
     public UserStateSnapshot LatestState { get; private set; } = new UserStateSnapshot();
@@ -140,6 +187,15 @@ public class UserStateSensor : MonoBehaviour
         InvokeRepeating(nameof(CaptureUserState), SweepStartDelay, SweepRepeatRate);
     }
 
+    private void Update()
+    {
+        if (Input.GetKeyDown(KeyCode.T))
+        {
+            Debug.Log(GetLiveFormattedContextString());
+            Debug.Log(GetSnapshotJson(prettyPrint: true));
+        }
+    }
+
     void OnDestroy()
     {
         if (Instance == this)
@@ -158,18 +214,38 @@ public class UserStateSensor : MonoBehaviour
             return;
 
         string cleaned = transcript.Trim();
+
+        if (HasSpoken && !string.IsNullOrEmpty(CurrentQuery))
+        {
+            PreviousQuery = CurrentQuery;
+        }
+
+        CurrentQuery = cleaned;
         LastTranscript = cleaned;
         LastSpokeTime = Time.time;
         HasSpoken = true;
 
-        TranscriptHistory.Add(cleaned);
-        if (TranscriptHistory.Count > maxTranscriptHistory)
+        if (maxTranscriptHistory > 0)
         {
-            TranscriptHistory.RemoveAt(0);
+            TranscriptHistory.Add(cleaned);
+            if (TranscriptHistory.Count > maxTranscriptHistory)
+            {
+                TranscriptHistory.RemoveAt(0);
+            }
         }
 
-        // Refresh snapshot immediately so callers reading right after speech see updated data
+        // Immediately rebuild LatestState so any caller reading right after transcription gets the new query
         CaptureUserState();
+    }
+
+    /// <summary>
+    /// Always computes up-to-the-millisecond secondsSinceLastSpoke and uses CurrentQuery
+    /// so test/decision scripts never see stale timing or a previous query.
+    /// </summary>
+    public string GetLiveFormattedContextString()
+    {
+        CaptureUserState();
+        return LatestState.ToFormattedContextString();
     }
 
     public float GetSecondsSinceLastSpoke()
@@ -195,6 +271,7 @@ public class UserStateSensor : MonoBehaviour
         GazeSnapshot gaze = BuildGazeSnapshot(headPose);
 
         float elapsedSinceSpeech = GetSecondsSinceLastSpoke();
+        bool isRecent = HasSpoken && elapsedSinceSpeech >= 0f && elapsedSinceSpeech <= recentQueryWindowSeconds;
 
         UserStateSnapshot snapshot = new UserStateSnapshot
         {
@@ -205,10 +282,12 @@ public class UserStateSensor : MonoBehaviour
             rightHand = rightPose,
             body = bodyPose,
             gaze = gaze,
-            lastTranscript = LastTranscript,
+            currentQuery = CurrentQuery,
+            previousQuery = PreviousQuery,
             lastSpokeTimestamp = LastSpokeTime,
             secondsSinceLastSpoke = elapsedSinceSpeech,
-            hasSpokenBefore = HasSpoken
+            hasSpokenBefore = HasSpoken,
+            isRecentQuery = isRecent
         };
 
         LatestState = snapshot;
