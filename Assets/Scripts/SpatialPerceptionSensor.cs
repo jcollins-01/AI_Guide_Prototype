@@ -4,8 +4,62 @@ using System.Linq;
 using System.Text;
 using UnityEngine;
 
+[Serializable]
+public class SpatialObjectEntry
+{
+    public string anchorId;
+    public string technicalName;
+    public List<string> aliases = new List<string>();
+    public Vector3 worldPosition;
+    public Vector3 dimensions;
+    public float distanceToPlayer;
+    public float distanceToRightHand;
+    public string handVerticalOffset;
+    public float relativeAngleToPlayer;
+    public float relativeAngleToRightHand;
+    public bool withinViewRadius;
+    public bool canPlayerCollide;
+    public bool isKeyItem;
+    public bool isHazard;
+    public string maskColorHex;
+}
+
+[Serializable]
+public class SpatialPerceptionSnapshot
+{
+    public float snapshotTimestamp;
+    public string isoTimestampUtc;
+    public float viewRadius;
+    public int totalEncounteredCount;
+    public int nearbyObjectCount;
+    public List<SpatialObjectEntry> allObjects = new List<SpatialObjectEntry>();
+    public List<SpatialObjectEntry> nearbyObjects = new List<SpatialObjectEntry>();
+
+    public string ToJson(bool prettyPrint = false)
+    {
+        return JsonUtility.ToJson(this, prettyPrint);
+    }
+
+    public string ToDynamicJson(bool prettyPrint = false)
+    {
+        SpatialPerceptionSnapshot nearbyOnly = new SpatialPerceptionSnapshot
+        {
+            snapshotTimestamp = snapshotTimestamp,
+            isoTimestampUtc = isoTimestampUtc,
+            viewRadius = viewRadius,
+            totalEncounteredCount = totalEncounteredCount,
+            nearbyObjectCount = nearbyObjects.Count,
+            allObjects = new List<SpatialObjectEntry>(nearbyObjects),
+            nearbyObjects = new List<SpatialObjectEntry>(nearbyObjects)
+        };
+        return JsonUtility.ToJson(nearbyOnly, prettyPrint);
+    }
+}
+
 public class SpatialPerceptionSensor : MonoBehaviour
 {
+    public static SpatialPerceptionSensor Instance { get; private set; }
+
     public float viewRadius = 30.0f;
     public LayerMask interactableLayer;
 
@@ -22,8 +76,18 @@ public class SpatialPerceptionSensor : MonoBehaviour
     CameraSystem camSystem;
     public Material unlitMaskMaterialBase;
 
+    // Latest bundled spatial snapshot accessible by downstream scripts
+    public SpatialPerceptionSnapshot LatestSnapshot { get; private set; } = new SpatialPerceptionSnapshot();
+
     void Awake()
     {
+        if (Instance != null && Instance != this)
+        {
+            Destroy(gameObject);
+            return;
+        }
+        Instance = this;
+
         // Default interactableLayer to "Key Items" if unassigned in the Inspector
         if (interactableLayer.value == 0)
         {
@@ -39,6 +103,14 @@ public class SpatialPerceptionSensor : MonoBehaviour
     private void Update()
     {
         getCameraSystem();
+    }
+
+    void OnDestroy()
+    {
+        if (Instance == this)
+        {
+            Instance = null;
+        }
     }
 
     void PerformSpatialSweep()
@@ -65,6 +137,125 @@ public class SpatialPerceptionSensor : MonoBehaviour
 
             activeAnchors[id].lastKnownPosition = obj.transform.position;
         }
+
+        RefreshSnapshot();
+    }
+
+    private void PruneDestroyedAnchors()
+    {
+        List<string> staleKeys = activeAnchors
+            .Where(kvp => kvp.Value == null || kvp.Value.gameObjectReference == null)
+            .Select(kvp => kvp.Key)
+            .ToList();
+
+        foreach (string key in staleKeys)
+        {
+            activeAnchors.Remove(key);
+        }
+    }
+
+    public SpatialPerceptionSnapshot RefreshSnapshot()
+    {
+        PruneDestroyedAnchors();
+
+        List<SpatialObjectEntry> allEntries = new List<SpatialObjectEntry>();
+        List<SpatialObjectEntry> nearbyEntries = new List<SpatialObjectEntry>();
+
+        foreach (var kvp in activeAnchors)
+        {
+            ObjectAnchor anchor = kvp.Value;
+            float playerDist = GetAnchorPlayerDistance(anchor);
+            bool isNearby = playerDist <= viewRadius;
+
+            Vector3 dims = GetAnchorDimensions(anchor);
+            bool canCollide = CanPlayerCollide(anchor.gameObjectReference);
+            bool isKeyItem = IsKeyItem(anchor.gameObjectReference);
+            bool isHazard = IsObjectHazard(anchor.gameObjectReference);
+
+            SpatialObjectEntry entry = new SpatialObjectEntry
+            {
+                anchorId = kvp.Key,
+                technicalName = anchor.technicalName,
+                aliases = anchor.userAliases != null ? new List<string>(anchor.userAliases) : new List<string>(),
+                worldPosition = anchor.lastKnownPosition,
+                dimensions = dims,
+                distanceToPlayer = playerDist,
+                distanceToRightHand = GetAnchorRightHandDistance(anchor),
+                handVerticalOffset = GetAnchorHandVerticalOffset(anchor),
+                relativeAngleToPlayer = GetAnchorRelativeAngle(anchor),
+                relativeAngleToRightHand = GetAnchorRightHandRelativeAngle(anchor),
+                withinViewRadius = isNearby,
+                canPlayerCollide = canCollide,
+                isKeyItem = isKeyItem,
+                isHazard = isHazard,
+                maskColorHex = "#" + ColorUtility.ToHtmlStringRGBA(anchor.uniqueColorID)
+            };
+
+            allEntries.Add(entry);
+            if (isNearby)
+            {
+                nearbyEntries.Add(entry);
+            }
+        }
+
+        LatestSnapshot = new SpatialPerceptionSnapshot
+        {
+            snapshotTimestamp = Time.time,
+            isoTimestampUtc = DateTime.UtcNow.ToString("o"),
+            viewRadius = viewRadius,
+            totalEncounteredCount = allEntries.Count,
+            nearbyObjectCount = nearbyEntries.Count,
+            allObjects = allEntries,
+            nearbyObjects = nearbyEntries
+        };
+
+        return LatestSnapshot;
+    }
+
+    public SpatialPerceptionSnapshot GetSnapshot()
+    {
+        return LatestSnapshot;
+    }
+
+    public string GetSnapshotJson(bool prettyPrint = false)
+    {
+        RefreshSnapshot();
+        return LatestSnapshot.ToJson(prettyPrint);
+    }
+
+    public string GetDynamicSnapshotJson(bool prettyPrint = false)
+    {
+        RefreshSnapshot();
+        return LatestSnapshot.ToDynamicJson(prettyPrint);
+    }
+
+    public SpatialObjectEntry GetObjectEntryByName(string targetName)
+    {
+        if (string.IsNullOrWhiteSpace(targetName))
+            return null;
+
+        RefreshSnapshot();
+
+        foreach (var entry in LatestSnapshot.allObjects)
+        {
+            if (string.Equals(entry.technicalName, targetName, StringComparison.OrdinalIgnoreCase))
+            {
+                return entry;
+            }
+
+            if (entry.aliases != null)
+            {
+                foreach (string alias in entry.aliases)
+                {
+                    if (string.Equals(alias, targetName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return entry;
+                    }
+                }
+            }
+        }
+
+        return null;
     }
 
     public string FormatWorldCoordinates(Vector3 pos)
@@ -228,6 +419,9 @@ public class SpatialPerceptionSensor : MonoBehaviour
     // Another helper for grabbing - this one is meant to help us grab the height of an obstacle
     public string GetAnchorHandVerticalOffset(ObjectAnchor obj)
     {
+        if (obj == null || obj.gameObjectReference == null || playerHandRight == null)
+            return "Unknown offset";
+
         // Default to the transform position
         Vector3 targetPos = obj.gameObjectReference.transform.position;
 
@@ -336,18 +530,8 @@ public class SpatialPerceptionSensor : MonoBehaviour
 
     public string GetDynamicSpatialContext()
     {
-        // Run this to clean-up any objects that were destroyed/not properly cleaned in other scripts
-        List<string> staleKeys = activeAnchors
-            .Where(kvp => kvp.Value.gameObjectReference == null)
-            .Select(kvp => kvp.Key)
-            .ToList();
+        PruneDestroyedAnchors();
 
-        foreach (string key in staleKeys)
-        {
-            activeAnchors.Remove(key);
-        }
-
-        // Now get the spatial context with the cleaned list
         StringBuilder sb = new StringBuilder();
         sb.AppendLine("CURRENT SPATIAL TELEMETRY (Hidden from user):");
 
@@ -390,16 +574,7 @@ public class SpatialPerceptionSensor : MonoBehaviour
 
     public string GetAllSpatialContext()
     {
-        // Run this to clean-up any objects that were destroyed/not properly cleaned in other scripts
-        List<string> staleKeys = activeAnchors
-            .Where(kvp => kvp.Value.gameObjectReference == null)
-            .Select(kvp => kvp.Key)
-            .ToList();
-
-        foreach (string key in staleKeys)
-        {
-            activeAnchors.Remove(key);
-        }
+        PruneDestroyedAnchors();
 
         StringBuilder sb = new StringBuilder();
         sb.AppendLine("SPATIAL TELEMETRY OF ALL ENCOUNTERED OBJECTS (Hidden from user):");
@@ -422,10 +597,6 @@ public class SpatialPerceptionSensor : MonoBehaviour
             sb.AppendLine($"  Can Player Collide: {(canCollide ? "Yes" : "No")}");
             sb.AppendLine($"  Is Key Item: {(isKeyItem ? "Yes" : "No")}");
             sb.AppendLine($"  Is Hazard: {(isHazard ? "Yes" : "No")}");
-            //sb.AppendLine($"  Distance to Player's Right Hand: {GetAnchorRightHandDistance(anchor):F2}m");
-            //sb.AppendLine($"  Vertical Offset from Player's Right Hand: {GetAnchorHandVerticalOffset(anchor)}");
-            //sb.AppendLine($"  Relative Angle to Player: {GetAnchorRelativeAngle(anchor):F0}° (0=Front, 90=Right, 180=Back, 270=Left)");
-            //sb.AppendLine($"  Mask Color ID: #{ColorUtility.ToHtmlStringRGBA(anchor.uniqueColorID)}");
             if (anchor.userAliases.Count > 0)
             {
                 sb.AppendLine($"  Known Aliases: {string.Join(", ", anchor.userAliases)}");
