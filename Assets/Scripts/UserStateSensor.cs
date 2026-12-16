@@ -59,8 +59,98 @@ public class UserStateSnapshot
         return angle;
     }
 
+    private static string FormatHandStateLabel(PoseSnapshot hand, PoseSnapshot head)
+    {
+        float speed = hand.velocity.magnitude;
+        bool isMoving = speed >= 0.05f;
+
+        float verticalDelta = hand.position.y - head.position.y;
+        string heightState;
+        if (verticalDelta > 0.15f)
+        {
+            heightState = $"Above Head (+{verticalDelta:F2}m)";
+        }
+        else if (verticalDelta < -0.35f)
+        {
+            heightState = $"Below Head ({verticalDelta:F2}m)";
+        }
+        else
+        {
+            heightState = $"Near Head/Chest ({verticalDelta:+0.00;-0.00;0.00}m)";
+        }
+
+        // Horizontal facing basis from head orientation
+        Vector3 facingForward = head.rotation * Vector3.forward;
+        facingForward.y = 0f;
+        if (facingForward.sqrMagnitude < 0.0001f)
+        {
+            facingForward = Vector3.forward;
+        }
+        else
+        {
+            facingForward.Normalize();
+        }
+
+        Vector3 facingRight = Vector3.Cross(Vector3.up, facingForward).normalized;
+
+        // Lateral & forward offset relative to head position
+        Vector3 fromHead = hand.position - head.position;
+        float sideOffset = Vector3.Dot(fromHead, facingRight);       // + = right, - = left
+        float forwardOffset = Vector3.Dot(fromHead, facingForward); // + = forward, - = back
+
+        string reachState;
+        if (Mathf.Abs(sideOffset) >= 0.50f)
+        {
+            string sideWord = sideOffset >= 0f ? "Right" : "Left";
+            reachState = $"Outstretched {sideWord} ({Mathf.Abs(sideOffset):F2}m)";
+        }
+        else if (forwardOffset >= 0.45f)
+        {
+            reachState = $"Extended Forward ({forwardOffset:F2}m)";
+        }
+        else
+        {
+            float distToHead = Vector3.Distance(hand.position, head.position);
+            reachState = $"{distToHead:F2}m from head";
+        }
+
+        if (!isMoving)
+        {
+            return $"Still, {heightState}, {reachState}";
+        }
+
+        float forwardSpeed = Vector3.Dot(hand.velocity, facingForward);
+        float rightSpeed = Vector3.Dot(hand.velocity, facingRight);
+        float upSpeed = hand.velocity.y;
+
+        float absForward = Mathf.Abs(forwardSpeed);
+        float absRight = Mathf.Abs(rightSpeed);
+        float absUp = Mathf.Abs(upSpeed);
+
+        string moveDir;
+        if (absUp >= absForward && absUp >= absRight)
+        {
+            moveDir = upSpeed >= 0f ? "moving up" : "moving down";
+        }
+        else if (absForward >= absRight)
+        {
+            moveDir = forwardSpeed >= 0f ? "moving forward" : "moving back";
+        }
+        else
+        {
+            moveDir = rightSpeed >= 0f ? "moving right" : "moving left";
+        }
+
+        return $"Moving ({moveDir}), {heightState}, {reachState}";
+    }
+
     public string ToFormattedContextString()
     {
+        // for formatting human-readable info on hand positions
+        string leftHandState = FormatHandStateLabel(leftHand, head);
+        string rightHandState = FormatHandStateLabel(rightHand, head);
+
+        // for formatting human-readable info on head position
         float pitch = NormalizeSignedAngle(head.eulerAngles.x); // + = down, - = up
         float yaw = head.eulerAngles.y;                         // 0..360 compass heading
         float roll = NormalizeSignedAngle(head.eulerAngles.z);  // + = left tilt, - = right tilt
@@ -89,9 +179,9 @@ public class UserStateSnapshot
 
         StringBuilder sb = new StringBuilder();
         sb.AppendLine("CURRENT USER STATE TELEMETRY (Hidden from user):");
-        //sb.AppendLine($"- Head Pos: ({head.position.x:F2}, {head.position.y:F2}, {head.position.z:F2}) | Yaw/Pitch/Roll: ({head.eulerAngles.x:F1}, {head.eulerAngles.y:F1}, {head.eulerAngles.z:F1})");
-        sb.AppendLine($"- Head Pos: ({head.position.x:F2}, {head.position.y:F2}, {head.position.z:F2}) | Yaw: {yaw:F1}°, Pitch: {pitch:F1}°, Roll: {roll:F1}° [{postureLabel}]"); sb.AppendLine($"- Left Hand Pos: ({leftHand.position.x:F2}, {leftHand.position.y:F2}, {leftHand.position.z:F2}) | Vel: {leftHand.velocity.magnitude:F2} m/s");
-        sb.AppendLine($"- Right Hand Pos: ({rightHand.position.x:F2}, {rightHand.position.y:F2}, {rightHand.position.z:F2}) | Vel: {rightHand.velocity.magnitude:F2} m/s");
+        sb.AppendLine($"- Head Pos: ({head.position.x:F2}, {head.position.y:F2}, {head.position.z:F2}) | Yaw: {yaw:F1}°, Pitch: {pitch:F1}°, Roll: {roll:F1}° [{postureLabel}]");
+        sb.AppendLine($"- Left Hand Pos: ({leftHand.position.x:F2}, {leftHand.position.y:F2}, {leftHand.position.z:F2}) | Vel: {leftHand.velocity.magnitude:F2} m/s [{leftHandState}]");
+        sb.AppendLine($"- Right Hand Pos: ({rightHand.position.x:F2}, {rightHand.position.y:F2}, {rightHand.position.z:F2}) | Vel: {rightHand.velocity.magnitude:F2} m/s [{rightHandState}]");
         sb.AppendLine($"- Body Pos: ({body.position.x:F2}, {body.position.y:F2}, {body.position.z:F2}) | Vel: {body.velocity.magnitude:F2} m/s");
         sb.AppendLine($"- Gaze Origin: ({gaze.origin.x:F2}, {gaze.origin.y:F2}, {gaze.origin.z:F2}) | Dir: ({gaze.direction.x:F2}, {gaze.direction.y:F2}, {gaze.direction.z:F2})");
 
