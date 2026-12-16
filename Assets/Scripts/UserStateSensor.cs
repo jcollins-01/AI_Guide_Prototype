@@ -98,15 +98,33 @@ public class UserStateSnapshot
         float sideOffset = Vector3.Dot(fromHead, facingRight);       // + = right, - = left
         float forwardOffset = Vector3.Dot(fromHead, facingForward); // + = forward, - = back
 
+        bool hasSideExtension = Mathf.Abs(sideOffset) >= 0.50f;
+        bool hasForwardExtension = forwardOffset >= 0.45f;
+        bool hasBackExtension = forwardOffset <= -0.35f;
+
         string reachState;
-        if (Mathf.Abs(sideOffset) >= 0.50f)
+        if (hasForwardExtension && hasSideExtension)
+        {
+            string sideWord = sideOffset >= 0f ? "Right" : "Left";
+            reachState = $"Outstretched Forward-Right/Left ({forwardOffset:F2}m fwd, {Mathf.Abs(sideOffset):F2}m {sideWord.ToLower()})";
+        }
+        else if (hasBackExtension && hasSideExtension)
+        {
+            string sideWord = sideOffset >= 0f ? "Right" : "Left";
+            reachState = $"Outstretched Back ({Mathf.Abs(forwardOffset):F2}m back, {Mathf.Abs(sideOffset):F2}m {sideWord.ToLower()})";
+        }
+        else if (hasForwardExtension)
+        {
+            reachState = $"Outstretched Forward ({forwardOffset:F2}m)";
+        }
+        else if (hasBackExtension)
+        {
+            reachState = $"Outstretched Back ({Mathf.Abs(forwardOffset):F2}m)";
+        }
+        else if (hasSideExtension)
         {
             string sideWord = sideOffset >= 0f ? "Right" : "Left";
             reachState = $"Outstretched {sideWord} ({Mathf.Abs(sideOffset):F2}m)";
-        }
-        else if (forwardOffset >= 0.45f)
-        {
-            reachState = $"Extended Forward ({forwardOffset:F2}m)";
         }
         else
         {
