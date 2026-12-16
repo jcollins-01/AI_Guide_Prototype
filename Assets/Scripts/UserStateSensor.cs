@@ -299,8 +299,10 @@ public class UserStateSensor : MonoBehaviour
     {
         if (Input.GetKeyDown(KeyCode.T))
         {
-            Debug.Log(GetLiveFormattedContextString());
-            Debug.Log(GetSnapshotJson(prettyPrint: true));
+            //Debug.Log(GetLiveFormattedContextString());
+            //Debug.Log(GetSnapshotJson(prettyPrint: true));
+            string alignedJson = UniversalStateAlignment.Instance.GetLatestFrameJson(prettyPrint: true, refreshFirst: true);
+            Debug.Log(alignedJson);
         }
     }
 

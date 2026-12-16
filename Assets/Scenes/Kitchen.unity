@@ -4527,6 +4527,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 515573276153513017, guid: a8fb5a05a2458aa41b1ca1e87b949329, type: 3}
       insertIndex: -1
       addedObject: {fileID: 1687127179}
+    - targetCorrespondingSourceObject: {fileID: 515573276153513017, guid: a8fb5a05a2458aa41b1ca1e87b949329, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1687127180}
     - targetCorrespondingSourceObject: {fileID: 1664173335677098786, guid: a8fb5a05a2458aa41b1ca1e87b949329, type: 3}
       insertIndex: -1
       addedObject: {fileID: 1966064487}
@@ -6182,6 +6185,23 @@ MonoBehaviour:
     m_Bits: 4294967295
   maxTranscriptHistory: 20
   recentQueryWindowSeconds: 5
+--- !u!114 &1687127180
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1687127165}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ceb1a5d0d121d7c4096bf28df47308b3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  userStateSensor: {fileID: 1687127179}
+  spatialPerceptionSensor: {fileID: 495550496}
+  maxAlignedHistory: 120
+  maxMovementHistory: 240
+  alignOnNewSpeech: 1
 --- !u!1001 &1713199595
 PrefabInstance:
   m_ObjectHideFlags: 0
