@@ -4,7 +4,7 @@ using UnityEngine;
 public abstract class GuideAgentBase : MonoBehaviour
 {
     [Header("Agent Identity")]
-    [SerializeField] private GuideAgentSlot agentSlot = GuideAgentSlot.Agent1;
+    [SerializeField] private GuideAgentSlot agentSlot = GuideAgentSlot.UserStateInference;
     [SerializeField] private string agentLabel = "Agent Template";
 
     [Header("Starting Instructions")]
@@ -34,6 +34,12 @@ public abstract class GuideAgentBase : MonoBehaviour
     }
 
     protected virtual void OnAgentInitialized() { }
+
+    // Allows the guide agents to access and set the blackboard
+    protected void SetCurrentBlackboard(SharedAgentBlackboard blackboard)
+    {
+        CurrentBlackboard = blackboard;
+    }
 
     /// <summary>
     /// Called whenever the master orchestrator synchronizes shared state so all agents stay aligned.

@@ -149,7 +149,7 @@ public class AIGuide : MonoBehaviour
     /// </summary>
     public void NotifyAgents(string topic, string payload, GuideAgentSlot? targetSlot = null)
     {
-        _agentMaster?.RouteAgentMessage(GuideAgentSlot.Agent1, targetSlot, topic, payload);
+        _agentMaster?.RouteAgentMessage(GuideAgentSlot.UserStateInference, targetSlot, topic, payload);
     }
 
     private void AddGuideComponents()

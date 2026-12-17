@@ -5,13 +5,13 @@ using UnityEngine;
 
 public enum GuideAgentSlot
 {
-    Agent1 = 1,
-    Agent2 = 2,
-    Agent3 = 3,
-    Agent4 = 4,
-    Agent5 = 5,
-    Agent6 = 6,
-    Agent7 = 7
+    UserStateInference = 1,
+    UserNeedsIdentifier = 2,
+    PreferenceExtractor = 3,
+    PreferenceResolver = 4,
+    MetaPlanner = 5,
+    IterativePlanner = 6,
+    ActionGenerator = 7
 }
 
 [Serializable]
@@ -145,13 +145,13 @@ public class GuideAgentMaster : MonoBehaviour
 
         Type[] agentTypes =
         {
-            typeof(Agent01_Template),
-            typeof(Agent02_Template),
-            typeof(Agent03_Template),
-            typeof(Agent04_Template),
-            typeof(Agent05_Template),
-            typeof(Agent06_Template),
-            typeof(Agent07_Template)
+            typeof(UserStateInference_Template),
+            typeof(UserNeedsIdentifier_Template),
+            typeof(PreferenceExtractor_Template),
+            typeof(PreferenceResolver_Template),
+            typeof(MetaPlanner_Template),
+            typeof(IterativePlanner_Template),
+            typeof(ActionGenerator_Template)
         };
 
         for (int i = 0; i < agentTypes.Length; i++)

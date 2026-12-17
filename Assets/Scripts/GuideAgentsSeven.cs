@@ -1,148 +1,148 @@
 using System.Threading.Tasks;
 using UnityEngine;
 
-public class Agent01_Template : GuideAgentBase
+public class UserStateInference_Template : GuideAgentBase
 {
     private void Reset()
     {
         typeof(GuideAgentBase)
             .GetField("agentSlot", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
-            ?.SetValue(this, GuideAgentSlot.Agent1);
+            ?.SetValue(this, GuideAgentSlot.UserStateInference);
         typeof(GuideAgentBase)
             .GetField("agentLabel", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
-            ?.SetValue(this, "Agent 1 (Template)");
-        startingInstructions = "[Agent 1 Starting Instructions]\nDefine Agent 1's role, constraints, and task rules here.";
+            ?.SetValue(this, "User State Inference Agent (Template)");
+        startingInstructions = "[User State Inference Agent Starting Instructions]\nDefine Agent's role, constraints, and task rules here.";
     }
 
     public override Task HandleQueryAsync(string query, SharedAgentBlackboard blackboard)
     {
-        CurrentBlackboard = blackboard;
+        SetCurrentBlackboard(blackboard);
         // TODO: Add Agent 1 task logic here.
         return Task.CompletedTask;
     }
 }
 
-public class Agent02_Template : GuideAgentBase
+public class UserNeedsIdentifier_Template : GuideAgentBase
 {
     private void Reset()
     {
         typeof(GuideAgentBase)
             .GetField("agentSlot", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
-            ?.SetValue(this, GuideAgentSlot.Agent2);
+            ?.SetValue(this, GuideAgentSlot.UserNeedsIdentifier);
         typeof(GuideAgentBase)
             .GetField("agentLabel", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
-            ?.SetValue(this, "Agent 2 (Template)");
-        startingInstructions = "[Agent 2 Starting Instructions]\nDefine Agent 2's role, constraints, and task rules here.";
+            ?.SetValue(this, "User Needs Identifier Agent (Template)");
+        startingInstructions = "[User Needs Identifier Agent Starting Instructions]\nDefine Agent's role, constraints, and task rules here.";
     }
 
     public override Task HandleQueryAsync(string query, SharedAgentBlackboard blackboard)
     {
-        CurrentBlackboard = blackboard;
+        SetCurrentBlackboard(blackboard);
         // TODO: Add Agent 2 task logic here.
         return Task.CompletedTask;
     }
 }
 
-public class Agent03_Template : GuideAgentBase
+public class PreferenceExtractor_Template : GuideAgentBase
 {
     private void Reset()
     {
         typeof(GuideAgentBase)
             .GetField("agentSlot", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
-            ?.SetValue(this, GuideAgentSlot.Agent3);
+            ?.SetValue(this, GuideAgentSlot.PreferenceExtractor);
         typeof(GuideAgentBase)
             .GetField("agentLabel", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
-            ?.SetValue(this, "Agent 3 (Template)");
-        startingInstructions = "[Agent 3 Starting Instructions]\nDefine Agent 3's role, constraints, and task rules here.";
+            ?.SetValue(this, "Preference Extractor Agent (Template)");
+        startingInstructions = "[Preference Extractor Agent Starting Instructions]\nDefine Agent's role, constraints, and task rules here.";
     }
 
     public override Task HandleQueryAsync(string query, SharedAgentBlackboard blackboard)
     {
-        CurrentBlackboard = blackboard;
+        SetCurrentBlackboard(blackboard);
         // TODO: Add Agent 3 task logic here.
         return Task.CompletedTask;
     }
 }
 
-public class Agent04_Template : GuideAgentBase
+public class PreferenceResolver_Template : GuideAgentBase
 {
     private void Reset()
     {
         typeof(GuideAgentBase)
             .GetField("agentSlot", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
-            ?.SetValue(this, GuideAgentSlot.Agent4);
+            ?.SetValue(this, GuideAgentSlot.PreferenceResolver);
         typeof(GuideAgentBase)
             .GetField("agentLabel", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
-            ?.SetValue(this, "Agent 4 (Template)");
-        startingInstructions = "[Agent 4 Starting Instructions]\nDefine Agent 4's role, constraints, and task rules here.";
+            ?.SetValue(this, "Preference Resolver Agent (Template)");
+        startingInstructions = "[Preference Resolver Agent Starting Instructions]\nDefine Agent's role, constraints, and task rules here.";
     }
 
     public override Task HandleQueryAsync(string query, SharedAgentBlackboard blackboard)
     {
-        CurrentBlackboard = blackboard;
+        SetCurrentBlackboard(blackboard);
         // TODO: Add Agent 4 task logic here.
         return Task.CompletedTask;
     }
 }
 
-public class Agent05_Template : GuideAgentBase
+public class MetaPlanner_Template : GuideAgentBase
 {
     private void Reset()
     {
         typeof(GuideAgentBase)
             .GetField("agentSlot", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
-            ?.SetValue(this, GuideAgentSlot.Agent5);
+            ?.SetValue(this, GuideAgentSlot.MetaPlanner);
         typeof(GuideAgentBase)
             .GetField("agentLabel", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
-            ?.SetValue(this, "Agent 5 (Template)");
-        startingInstructions = "[Agent 5 Starting Instructions]\nDefine Agent 5's role, constraints, and task rules here.";
+            ?.SetValue(this, "Meta Planner Agent (Template)");
+        startingInstructions = "[Meta Planner Agent Starting Instructions]\nDefine Agent's role, constraints, and task rules here.";
     }
 
     public override Task HandleQueryAsync(string query, SharedAgentBlackboard blackboard)
     {
-        CurrentBlackboard = blackboard;
+        SetCurrentBlackboard(blackboard);
         // TODO: Add Agent 5 task logic here.
         return Task.CompletedTask;
     }
 }
 
-public class Agent06_Template : GuideAgentBase
+public class IterativePlanner_Template : GuideAgentBase
 {
     private void Reset()
     {
         typeof(GuideAgentBase)
             .GetField("agentSlot", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
-            ?.SetValue(this, GuideAgentSlot.Agent6);
+            ?.SetValue(this, GuideAgentSlot.IterativePlanner);
         typeof(GuideAgentBase)
             .GetField("agentLabel", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
-            ?.SetValue(this, "Agent 6 (Template)");
-        startingInstructions = "[Agent 6 Starting Instructions]\nDefine Agent 6's role, constraints, and task rules here.";
+            ?.SetValue(this, "Iterative Planner Agent (Template)");
+        startingInstructions = "[Iterative Planner Agent Starting Instructions]\nDefine Agent's role, constraints, and task rules here.";
     }
 
     public override Task HandleQueryAsync(string query, SharedAgentBlackboard blackboard)
     {
-        CurrentBlackboard = blackboard;
+        SetCurrentBlackboard(blackboard);
         // TODO: Add Agent 6 task logic here.
         return Task.CompletedTask;
     }
 }
 
-public class Agent07_Template : GuideAgentBase
+public class ActionGenerator_Template : GuideAgentBase
 {
     private void Reset()
     {
         typeof(GuideAgentBase)
             .GetField("agentSlot", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
-            ?.SetValue(this, GuideAgentSlot.Agent7);
+            ?.SetValue(this, GuideAgentSlot.ActionGenerator);
         typeof(GuideAgentBase)
             .GetField("agentLabel", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
-            ?.SetValue(this, "Agent 7 (Template)");
-        startingInstructions = "[Agent 7 Starting Instructions]\nDefine Agent 7's role, constraints, and task rules here.";
+            ?.SetValue(this, "Action Generator Agent (Template)");
+        startingInstructions = "[Action Generator Agent Starting Instructions]\nDefine Agent's role, constraints, and task rules here.";
     }
 
     public override Task HandleQueryAsync(string query, SharedAgentBlackboard blackboard)
     {
-        CurrentBlackboard = blackboard;
+        SetCurrentBlackboard(blackboard);
         // TODO: Add Agent 7 task logic here.
         return Task.CompletedTask;
     }
