@@ -127,7 +127,7 @@ public class IterativePlanner_Template : GuideAgentBase
     }
 }
 
-public class ActionGenerator_Template : GuideAgentBase
+public class Agent07_ActionGenerator : GuideAgentBase
 {
     private void Reset()
     {
@@ -136,7 +136,7 @@ public class ActionGenerator_Template : GuideAgentBase
             ?.SetValue(this, GuideAgentSlot.ActionGenerator);
         typeof(GuideAgentBase)
             .GetField("agentLabel", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
-            ?.SetValue(this, "Action Generator Agent (Template)");
+            ?.SetValue(this, "Action Generator Agent");
         startingInstructions = "[Action Generator Agent Starting Instructions]\nDefine Agent's role, constraints, and task rules here.";
     }
 

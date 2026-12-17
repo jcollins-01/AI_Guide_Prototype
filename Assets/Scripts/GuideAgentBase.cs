@@ -14,6 +14,10 @@ public abstract class GuideAgentBase : MonoBehaviour
     protected GuideAgentMaster Master { get; private set; }
     protected SharedAgentBlackboard CurrentBlackboard { get; private set; }
 
+    // Provide universal access to config/API keys once loaded by GuideAgentMaster
+    protected ConfigData ApiKeys => Master != null ? Master.LoadedConfig : null;
+    protected string OpenAIApiKey => ApiKeys != null ? ApiKeys.APIKey : string.Empty;
+
     public GuideAgentSlot AgentSlot => agentSlot;
     public string AgentLabel => agentLabel;
 

@@ -185,6 +185,7 @@ public class AIGuide : MonoBehaviour
         sfxAudioSource.spatialBlend = 0; // 2D sound for UI effects (clearer)
     }
 
+    // I think the switching between prompts can probably happen in the agent logic for ActionGenerator
     private void SetupRealtimeClient()
     {
         // Set up realtime client
@@ -317,6 +318,10 @@ public class AIGuide : MonoBehaviour
     {
         playEffect("done_listening");
         isRecording = false; // Unlock it so they can press the button again later
+
+        // Call the Action Generator agent to stop recording as well
+        _agentMaster.GetAgent<Agent07_ActionGenerator>();
+        //StopUserQueryAndRespondAsync();
     }
 
     // Checks if a new guide type was assigned and switches prompts accordingly
@@ -443,6 +448,10 @@ public class AIGuide : MonoBehaviour
                 playEffect("listening");
                 isRecording = true;
                 StartCoroutine(CaptureAndSendContext());
+
+                // Begin calling the Action Generator agent
+                _agentMaster.GetAgent<Agent07_ActionGenerator>();
+                //StartUserQueryListeningAsync()
             }
             // We DO NOT have a stop condition here. 
             // RealtimeGuideClient will detect silence, stop it, and trigger HandleAutoStop().

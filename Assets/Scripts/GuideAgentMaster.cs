@@ -61,6 +61,10 @@ public class GuideAgentMaster : MonoBehaviour
     [SerializeField] private UniversalStateAlignment stateAlignment;
     [SerializeField] private AIGuide ownerGuide;
 
+    [Header("Config / API Keys")]
+    private string configFileName = "config";
+    public ConfigData LoadedConfig { get; private set; }
+
     [Header("Sync Settings")]
     [Tooltip("How many seconds of movement history to include in the shared state packet.")]
     [SerializeField] private float movementHistoryWindowSeconds = 10f;
@@ -109,11 +113,33 @@ public class GuideAgentMaster : MonoBehaviour
         }
     }
 
+    // Get the credentials needed for OpenAI
+    public void LoadApiConfig()
+    {
+        TextAsset configAsset = Resources.Load<TextAsset>(configFileName);
+        if (configAsset != null)
+        {
+            LoadedConfig = JsonUtility.FromJson<ConfigData>(configAsset.text);
+            if (string.IsNullOrWhiteSpace(LoadedConfig?.APIKey))
+            {
+                Debug.LogWarning($"[GuideAgentMaster] '{configFileName}' loaded, but APIKey is empty.");
+            }
+        }
+        else
+        {
+            LoadedConfig = new ConfigData();
+            Debug.LogError($"[GuideAgentMaster] Config file not found in Resources: {configFileName}");
+        }
+    }
+
     /// <summary>
     /// Called by AIGuide to initialize the master controller and spawn/wire all 7 agents.
     /// </summary>
     public void Initialize(AIGuide guideOwner, UniversalStateAlignment alignmentSource = null)
     {
+        // load config first so all pieces have API Key
+        LoadApiConfig();
+        
         ownerGuide = guideOwner;
         stateAlignment = alignmentSource != null
             ? alignmentSource
@@ -151,7 +177,7 @@ public class GuideAgentMaster : MonoBehaviour
             typeof(PreferenceResolver_Template),
             typeof(MetaPlanner_Template),
             typeof(IterativePlanner_Template),
-            typeof(ActionGenerator_Template)
+            typeof(Agent07_ActionGenerator)
         };
 
         for (int i = 0; i < agentTypes.Length; i++)
