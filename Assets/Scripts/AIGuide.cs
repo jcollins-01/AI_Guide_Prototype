@@ -8,6 +8,12 @@ using UnityEngine;
 
 public class AIGuide : MonoBehaviour
 {
+    // Variables for tester architecture with multi agents
+    [Header("Core References")]
+    [SerializeField] private UniversalStateAlignment stateAlignment;
+    private GuideAgentMaster _agentMaster;
+    private bool _isCapturingQuery;
+
     // Variables to hold scripts we need access to
     private AutomaticGuide m_AutomatedGuideScript;
     private OpenAIQueries m_OpenAIQueriesScript;
@@ -80,6 +86,9 @@ public class AIGuide : MonoBehaviour
     // Start is called before the first frame update
     void Start()
     {
+        // For new multi-agent architecture
+        InstantiateMultiAgentSystem();
+        
         AddGuideComponents();
 
         SetupRealtimeClient();
@@ -90,6 +99,57 @@ public class AIGuide : MonoBehaviour
 
         hazardLayerMask = LayerMask.GetMask("Key Items");
         hazardObjectColliders = new Collider[maxHazardsDetected];
+    }
+
+    private void InstantiateMultiAgentSystem()
+    {
+        if (stateAlignment == null)
+        {
+            stateAlignment = UniversalStateAlignment.Instance != null
+                ? UniversalStateAlignment.Instance
+                : FindObjectOfType<UniversalStateAlignment>();
+        }
+
+        GameObject masterObj = new GameObject("GuideAgentMaster");
+        masterObj.transform.SetParent(transform);
+
+        _agentMaster = masterObj.AddComponent<GuideAgentMaster>();
+        _agentMaster.Initialize(this, stateAlignment);
+    }
+
+    /// <summary>
+    /// Call when a user query begins (e.g., button press or speech start).
+    /// Syncs state and keeps all agents ready for incoming query info.
+    /// </summary>
+    public void BeginQueryCapture(string preliminaryQuery = "")
+    {
+        _isCapturingQuery = true;
+        SharedAgentBlackboard board = _agentMaster.SyncFromAlignment(refreshFrame: true);
+
+        if (!string.IsNullOrWhiteSpace(preliminaryQuery))
+        {
+            board.activeQuery = preliminaryQuery;
+            _agentMaster.BroadcastBlackboardSync();
+        }
+    }
+
+    /// <summary>
+    /// Call when a user query is finalized/transcribed to dispatch it across the 7 agents.
+    /// </summary>
+    public async Task SubmitQueryToAgents(string finalizedQuery)
+    {
+        _isCapturingQuery = false;
+        if (_agentMaster == null) return;
+
+        await _agentMaster.DispatchQueryToAllAgents(finalizedQuery, refreshAlignmentFirst: true);
+    }
+
+    /// <summary>
+    /// Optional helper if AIGuide wants to pass a non-query event or note to a specific agent or all agents.
+    /// </summary>
+    public void NotifyAgents(string topic, string payload, GuideAgentSlot? targetSlot = null)
+    {
+        _agentMaster?.RouteAgentMessage(GuideAgentSlot.Agent1, targetSlot, topic, payload);
     }
 
     private void AddGuideComponents()
