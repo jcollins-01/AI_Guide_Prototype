@@ -320,8 +320,7 @@ public class AIGuide : MonoBehaviour
         isRecording = false; // Unlock it so they can press the button again later
 
         // Call the Action Generator agent to stop recording as well
-        _agentMaster.GetAgent<Agent07_ActionGenerator>();
-        //StopUserQueryAndRespondAsync();
+        _agentMaster.GetAgent<Agent07_ActionGenerator>().StopUserQueryAndRespondAsync();
     }
 
     // Checks if a new guide type was assigned and switches prompts accordingly
@@ -447,11 +446,12 @@ public class AIGuide : MonoBehaviour
             {
                 playEffect("listening");
                 isRecording = true;
-                StartCoroutine(CaptureAndSendContext());
+                // old architecture for capturing images
+                //StartCoroutine(CaptureAndSendContext());
 
                 // Begin calling the Action Generator agent
-                _agentMaster.GetAgent<Agent07_ActionGenerator>();
-                //StartUserQueryListeningAsync()
+                _agentMaster.GetAgent<Agent07_ActionGenerator>().StartUserQueryListeningAsync();
+                Debug.Log("Testing the agent");
             }
             // We DO NOT have a stop condition here. 
             // RealtimeGuideClient will detect silence, stop it, and trigger HandleAutoStop().

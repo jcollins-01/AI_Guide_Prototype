@@ -127,7 +127,7 @@ public class IterativePlanner_Template : GuideAgentBase
     }
 }
 
-public class Agent07_ActionGenerator : GuideAgentBase
+/*public class Agent07_ActionGenerator : GuideAgentBase
 {
     private void Reset()
     {
@@ -146,4 +146,4 @@ public class Agent07_ActionGenerator : GuideAgentBase
         // TODO: Add Agent 7 task logic here.
         return Task.CompletedTask;
     }
-}
+}*/
