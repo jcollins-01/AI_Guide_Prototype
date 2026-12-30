@@ -382,14 +382,14 @@ public class AIGuide : MonoBehaviour
             if (!m_SwitchToolsScript.activeGuideType.Equals(SwitchTools.GuideType.Baseline))
             {
                 // See if the player has been silent for a while
-                CheckForIdlePlayer();
+                //CheckForIdlePlayer();
 
                 // Check the player's velocity so we can determine hazards
-                checkPlayerVelocity();
+                //checkPlayerVelocity();
 
                 // Check for objects too close to the player
-                if (!isDescribingRoute && m_OpenAIQueriesScript.targetForGuidance == null && !isGrabbing) // prevent the hazard alerts from interrupting the guidance/grabbing descriptions
-                    CheckHazardDistances();
+                //if (!isDescribingRoute && m_OpenAIQueriesScript.targetForGuidance == null && !isGrabbing) // prevent the hazard alerts from interrupting the guidance/grabbing descriptions
+                    //CheckHazardDistances();
             }
 
             // Determine if guidance is required based on GPT-4 response

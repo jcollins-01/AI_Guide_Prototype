@@ -9,7 +9,7 @@ public abstract class GuideAgentBase : MonoBehaviour
 
     [Header("Starting Instructions")]
     [TextArea(4, 12)]
-    [SerializeField] protected string startingInstructions = "Enter starting system/role instructions for this agent.";
+    [SerializeField] protected string startingInstructions = "No specific instruction.";
 
     protected GuideAgentMaster Master { get; private set; }
     protected SharedAgentBlackboard CurrentBlackboard { get; private set; }

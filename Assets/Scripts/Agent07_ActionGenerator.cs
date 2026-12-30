@@ -51,6 +51,10 @@ public class Agent07_ActionGenerator : GuideAgentBase
     public bool IsRecording => _isRecording;
     public bool IsPlayingOutput => (outputAudioSource != null && outputAudioSource.isPlaying) || !_playbackQueue.IsEmpty;
 
+    // Instruction handling
+    private string _activeInstructions;
+    private const string DefaultBaseInstructions = "No specific instruction."; // matches the GuideAgentBase so we know when we need to switch it
+
     private void Reset()
     {
         typeof(GuideAgentBase)
@@ -66,6 +70,8 @@ public class Agent07_ActionGenerator : GuideAgentBase
 
     protected override async void OnAgentInitialized()
     {
+        switchTools = FindObjectOfType<SwitchTools>();
+
         if (outputAudioSource == null)
         {
             GameObject guideModel = GameObject.Find("Human Model");
@@ -88,14 +94,46 @@ public class Agent07_ActionGenerator : GuideAgentBase
             Debug.LogWarning("[ActionGenerator] No microphone device detected.");
         }
 
+        string effectiveInstructions = BuildAgent07Instructions();
+        _activeInstructions = effectiveInstructions;
+
         if (autoConnectOnInit && !string.IsNullOrWhiteSpace(OpenAIApiKey))
         {
-            await ConnectRealtimeAsync();
+            await ConnectRealtimeAsync(effectiveInstructions);
         }
 
-        switchTools = FindObjectOfType<SwitchTools>();
-
         Debug.Log("[ActionGenerator] Action Generator initialized");
+    }
+
+    // Critical section: building out the query instructions
+    private string BuildAgent07Instructions()
+    {
+        string baseText = string.IsNullOrWhiteSpace(startingInstructions) ||
+                          startingInstructions.Trim().TrimEnd('.').Equals(DefaultBaseInstructions, StringComparison.OrdinalIgnoreCase)
+            ? string.Empty
+            : startingInstructions.Trim();
+
+        const string actionGeneratorRole =
+            "You are the ActionGenerator guide agent for a blind or low-vision user in VR. " +
+            "Listen to the user's request and respond clearly, concisely, and naturally as a helpful guide. " +
+            "End every message by saying you are a friendly, helpful guide named Giddy.";
+
+        return string.IsNullOrEmpty(baseText)
+            ? actionGeneratorRole
+            : $"{actionGeneratorRole}\n\nAdditional context: {baseText}";
+    }
+
+    // Helps track when we change the instructions based on the guidelines
+    public async Task RefreshInstructionsAsync(string overrideInstructions = null)
+    {
+        _activeInstructions = string.IsNullOrWhiteSpace(overrideInstructions)
+            ? BuildAgent07Instructions()
+            : overrideInstructions;
+
+        if (_isConnected && _webSocket?.State == WebSocketState.Open)
+        {
+            await SendSessionUpdateAsync(_activeInstructions);
+        }
     }
 
     private void Update()
@@ -117,7 +155,7 @@ public class Agent07_ActionGenerator : GuideAgentBase
         CheckSilenceThreshold();
     }
 
-    public async Task ConnectRealtimeAsync()
+    public async Task ConnectRealtimeAsync(string instructions = null)
     {
         if (_isConnected) return;
 
@@ -125,6 +163,16 @@ public class Agent07_ActionGenerator : GuideAgentBase
         {
             Debug.LogError("[ActionGenerator] Cannot connect: OpenAiApiKey is missing from config.");
             return;
+        }
+
+        // check if we have specific instructions as this agent
+        if (!string.IsNullOrWhiteSpace(instructions))
+        {
+            _activeInstructions = instructions;
+        }
+        else if (string.IsNullOrWhiteSpace(_activeInstructions))
+        {
+            _activeInstructions = BuildAgent07Instructions();
         }
 
         _webSocket = new ClientWebSocket();
@@ -138,7 +186,8 @@ public class Agent07_ActionGenerator : GuideAgentBase
             Debug.Log("[ActionGenerator] Connected to OpenAI Realtime API.");
 
             _ = ReceiveLoopAsync();
-            await SendSessionUpdateAsync(startingInstructions);
+            await SendSessionUpdateAsync(_activeInstructions);
+            Debug.Log("[ActionGenerator] My starting instructions are " + _activeInstructions);
         }
         catch (Exception ex)
         {
