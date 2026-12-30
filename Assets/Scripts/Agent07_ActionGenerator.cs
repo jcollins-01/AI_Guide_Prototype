@@ -12,6 +12,7 @@ public class Agent07_ActionGenerator : GuideAgentBase
 {
     // External script
     SwitchTools switchTools;
+    OpenAIQueries guidancePolicies;
     
     private const string RealtimeUrl = "wss://api.openai.com/v1/realtime?model=gpt-realtime-2";
     private const int SampleRate = 24000;
@@ -54,6 +55,7 @@ public class Agent07_ActionGenerator : GuideAgentBase
     // Instruction handling
     private string _activeInstructions;
     private const string DefaultBaseInstructions = "No specific instruction."; // matches the GuideAgentBase so we know when we need to switch it
+    private bool _isSubscribedToGuideConfig;
 
     private void Reset()
     {
@@ -70,7 +72,11 @@ public class Agent07_ActionGenerator : GuideAgentBase
 
     protected override async void OnAgentInitialized()
     {
-        switchTools = FindObjectOfType<SwitchTools>();
+        if (switchTools == null) switchTools = FindObjectOfType<SwitchTools>();
+        if (guidancePolicies == null) guidancePolicies = FindObjectOfType<OpenAIQueries>();
+
+        if (switchTools == null || guidancePolicies == null)
+            Debug.LogError("[ActionGenerator] Missing required components of Switch Tools or Guidance Policies (OpenAIQueries)");
 
         if (outputAudioSource == null)
         {
@@ -94,6 +100,9 @@ public class Agent07_ActionGenerator : GuideAgentBase
             Debug.LogWarning("[ActionGenerator] No microphone device detected.");
         }
 
+        // ensure that we're ready to switch instructions in the future
+        SubscribeToGuideConfigChanges();
+
         string effectiveInstructions = BuildAgent07Instructions();
         _activeInstructions = effectiveInstructions;
 
@@ -113,14 +122,138 @@ public class Agent07_ActionGenerator : GuideAgentBase
             ? string.Empty
             : startingInstructions.Trim();
 
-        const string actionGeneratorRole =
+        string actionGeneratorRole =
             "You are the ActionGenerator guide agent for a blind or low-vision user in VR. " +
             "Listen to the user's request and respond clearly, concisely, and naturally as a helpful guide. " +
             "End every message by saying you are a friendly, helpful guide named Giddy.";
 
+        switch (switchTools.activeGuideType)
+        {
+            case SwitchTools.GuideType.Baseline:
+                Debug.Log("Using the baseline guide!");
+                actionGeneratorRole = "You are Giddy, a " + guidancePolicies.role + ". You are a sighted guide for a blind player. " + guidancePolicies.contextClassification +
+                   " THE NAVIGATION REGISTRY: Names and descriptions of objects in the scene. When following navigation or modification commands, use ONLY these names: " + guidancePolicies.objectClassifications +
+                   guidancePolicies.queryClassifications + guidancePolicies.guideRules +
+                   " IMPORTANT: When mentioning any object to a player in ANY of your responses, you must use its registry name so that the player can learn it."; // used to have + m_OpenAIQueriesScript.commandClassifications
+                break;
+            case SwitchTools.GuideType.ObjectDescription:
+                Debug.Log("Using the object description guide!");
+                actionGeneratorRole = $"You are Giddy, a warm, friendly, but still professional sighted guide for a blind player. {guidancePolicies.enhancedContextClassification}" +
+                    $"The player is asking you about what an object looks like. {guidancePolicies.objectDescriptionGuideline}";
+                break;
+            case SwitchTools.GuideType.ObjectLocation:
+                Debug.Log("Using the object location guide!");
+                actionGeneratorRole = $"You are Giddy, a warm, friendly, but still professional sighted guide for a blind player. {guidancePolicies.enhancedContextClassification}" +
+                    $"The player is asking you about where an object is. {guidancePolicies.objectLocationGuideline}";
+                break;
+            case SwitchTools.GuideType.SceneUnderstanding:
+                Debug.Log("Using the scene understanding guide!");
+                actionGeneratorRole = $"You are Giddy, a warm, friendly, but still professional sighted guide for a blind player. {guidancePolicies.enhancedContextClassification}" +
+                    $"The player is asking you about what the scene around you both is like. {guidancePolicies.sceneUnderstandingGuideline}";
+                break;
+            case SwitchTools.GuideType.Navigation:
+                Debug.Log("Using the navigation guide!");
+                actionGeneratorRole = $"You are Giddy, a warm, friendly, but still professional sighted guide for a blind player. {guidancePolicies.enhancedContextClassification}" +
+                    $"The player is asking you for information to help with navigating somewhere on their own. { guidancePolicies.spaceNavigationGuideline}";
+                break;
+            case SwitchTools.GuideType.ObjectGrabbing:
+                Debug.Log("Using the object grabbing guide!");
+                actionGeneratorRole = $"You are Giddy, a warm, friendly, but still professional sighted guide for a blind player. {guidancePolicies.enhancedContextClassification}" +
+                    $"The player is asking you to help them grab an object."; // {m_OpenAIQueriesScript.grabbingObjectGuideline}";
+                break;
+            case SwitchTools.GuideType.SightedGuidance:
+                actionGeneratorRole = $"You are Giddy, a warm, friendly, but still professional sighted guide for a blind player. {guidancePolicies.enhancedContextClassification}" +
+                $"The player wants help moving to a specific object."; //THE NAVIGATION REGISTRY: {m_OpenAIQueriesScript.objectClassifications}";
+                break;
+            default:
+                // Using the improved guide, but haven't set a specific intention yet
+                Debug.Log("Providing only basic information/introduction to the guide session!");
+                actionGeneratorRole = $"You are Giddy, a warm, friendly, but still professional sighted guide for a blind player. {guidancePolicies.contextClassification}";
+                break;
+        }
+
         return string.IsNullOrEmpty(baseText)
             ? actionGeneratorRole
             : $"{actionGeneratorRole}\n\nAdditional context: {baseText}";
+    }
+
+    private void SubscribeToGuideConfigChanges()
+    {
+        if (switchTools != null && !_isSubscribedToGuideConfig)
+        {
+            switchTools.OnGuideConfigurationChanged += HandleGuideConfigurationChanged;
+            _isSubscribedToGuideConfig = true;
+        }
+    }
+
+    private void HandleGuideConfigurationChanged()
+    {
+        _ = UpdateLivePromptAsync();
+    }
+
+    public async Task UpdateLivePromptAsync(string overrideInstructions = null, bool reevaluateActiveResponse = true)
+    {
+        if (!_isConnected || _webSocket?.State != WebSocketState.Open) return;
+
+        // Refresh OpenAIQueries data if available before rebuilding
+        if (overrideInstructions == null && guidancePolicies != null)
+        {
+            guidancePolicies.LoadRoomDescriptions();
+            guidancePolicies.getGuideRole();
+        }
+
+        string nextInstructions = string.IsNullOrWhiteSpace(overrideInstructions)
+            ? BuildAgent07Instructions()
+            : overrideInstructions;
+
+        _activeInstructions = nextInstructions;
+
+        // Push updated instructions to the Realtime session
+        var updateSession = new
+        {
+            type = "session.update",
+            session = new
+            {
+                type = "realtime",
+                instructions = _activeInstructions
+            }
+        };
+        await GuideAgentHelpers.SendJsonAsync(_webSocket, updateSession, _cts.Token);
+
+        // If mid-response, cancel, clear local playback, and optionally re-answer
+        bool shouldRegenerate = false;
+        if (_isResponseActive)
+        {
+            await GuideAgentHelpers.SendJsonAsync(_webSocket, new { type = "response.cancel" }, _cts.Token);
+            _isResponseActive = false;
+            StopPlayback();
+            shouldRegenerate = reevaluateActiveResponse;
+        }
+
+        if (shouldRegenerate)
+        {
+            var reevaluateItem = new
+            {
+                type = "conversation.item.create",
+                item = new
+                {
+                    type = "message",
+                    role = "system",
+                    content = new[]
+                    {
+                    new
+                    {
+                        type = "input_text",
+                        text = "System override: The active guidance rules have just been updated. Ignore your previous response if you started one, and immediately re-answer the user's last question using ONLY your new guidelines."
+                    }
+                }
+                }
+            };
+            await GuideAgentHelpers.SendJsonAsync(_webSocket, reevaluateItem, _cts.Token);
+            await GuideAgentHelpers.SendJsonAsync(_webSocket, new { type = "response.create" }, _cts.Token);
+        }
+
+        Debug.Log("[ActionGenerator] Live prompt updated. Active instructions are now " + _activeInstructions);
     }
 
     // Helps track when we change the instructions based on the guidelines
@@ -506,6 +639,12 @@ public class Agent07_ActionGenerator : GuideAgentBase
 
     private void OnDestroy()
     {
+        if (switchTools != null && _isSubscribedToGuideConfig)
+        {
+            switchTools.OnGuideConfigurationChanged -= HandleGuideConfigurationChanged;
+            _isSubscribedToGuideConfig = false;
+        }
+
         _isRecording = false;
         if (!string.IsNullOrEmpty(_micDevice) && Microphone.IsRecording(_micDevice))
         {

@@ -86,10 +86,12 @@ public class AIGuide : MonoBehaviour
     // Start is called before the first frame update
     void Start()
     {
+        // This goes first since architecture needs the guidance policies in openAIQueries
+        AddGuideComponents();
+
         // For new multi-agent architecture
         InstantiateMultiAgentSystem();
         
-        AddGuideComponents();
 
         SetupRealtimeClient();
 
