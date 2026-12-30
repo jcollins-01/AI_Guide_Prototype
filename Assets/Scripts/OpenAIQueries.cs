@@ -1570,18 +1570,12 @@ public class OpenAIQueries : MonoBehaviour
     // Baseline guide variables
     [HideInInspector]
     public string contextClassification = "YOUR EYES (Visual Context): You will receive periodic text updates labeled 'VISUAL CONTEXT'. " +
-        "This is your current reality. If you see a new person, a new object (like a cylinder), or a change in the scene, mention it naturally." +
+        "This is your current reality. If you see a new person, a new object, or a change in the scene, mention it naturally." +
         "As you respond to the player, speak as though you're in the scene with them - refrain from mentioning aspects of your internal architecture.";
     [HideInInspector]
     public string enhancedContextClassification = "YOUR EYES (Visual Context): You will receive real-time spatial data and images labeled 'VISUAL CONTEXT'. " +
         "This is your current reality. Utilize BOTH the spatial data and images effectively to answer the user's questions. " +
-        "Keep in mind that your spatial data only tells you about objects CURRENTLY near you. A user may ask about objects you have seen before, " +
-        "but are no longer in your spatial telemetry. In this case, call the review_memory function to find the closest object to what they're looking for " +
-        "and review your conversation history with the user to best answer their question. " +
-        "Pay close attention to how the user refers to objects. If the user uses a new name for an object already in the spatial telemetry (e.g., calling 'Local Hospital 1' the 'big blue building'), " +
-        "call the label_object function to store this mapping for future conversations. Do this proactively so you remember their preferred terms." +
         "CRITICAL INSTRUCTION: As you respond to the user you MUST NOT mention aspects of your internal architecture." +
-        "For instance, NEVER tell the user that you're saving an alias or mapping their preferred alias to an object. " +
         "NEVER tell the user that you are checking your spatial data, the spatial telemetry, or visual context windows to address their questions. " +
         "Do NOT talk about checking your readings to address their questions or use other robotic or machine-like language. " +
         "You MUST speak as though you are a person accompanying them in the scene, and are answering based on what you see with your eyes in all responses.";
