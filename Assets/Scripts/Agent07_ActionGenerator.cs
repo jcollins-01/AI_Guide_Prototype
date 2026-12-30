@@ -5,12 +5,14 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
 
 public class Agent07_ActionGenerator : GuideAgentBase
 {
+    // External script
+    SwitchTools switchTools;
+    
     private const string RealtimeUrl = "wss://api.openai.com/v1/realtime?model=gpt-realtime-2";
     private const int SampleRate = 24000;
 
@@ -19,9 +21,17 @@ public class Agent07_ActionGenerator : GuideAgentBase
     [SerializeField] private string voiceName = "alloy";
     [SerializeField] private bool autoConnectOnInit = true;
 
+    [Header("Manual Turn / Silence Auto-Stop")]
+    [SerializeField] private float silenceThresholdSeconds = 2.5f;
+    [SerializeField] private float voiceVolumeThreshold = 0.05f;
+    [SerializeField] private float playbackEchoGateThreshold = 0.15f;
+
+    public event Action OnAutoStopRecording;
+
     private ClientWebSocket _webSocket;
     private CancellationTokenSource _cts;
     private bool _isConnected;
+    private bool _isResponseActive;
 
     // Mic state
     private AudioClip _micClip;
@@ -29,6 +39,9 @@ public class Agent07_ActionGenerator : GuideAgentBase
     private int _lastMicPos;
     private int _totalSamplesSent;
     private bool _isRecording;
+    private bool _hasSpoken;
+    private float _silenceTimer;
+    private bool _isCommittingTurn;
 
     // Playback queue
     private readonly ConcurrentQueue<float[]> _playbackQueue = new ConcurrentQueue<float[]>();
@@ -36,6 +49,7 @@ public class Agent07_ActionGenerator : GuideAgentBase
 
     public bool IsConnected => _isConnected;
     public bool IsRecording => _isRecording;
+    public bool IsPlayingOutput => (outputAudioSource != null && outputAudioSource.isPlaying) || !_playbackQueue.IsEmpty;
 
     private void Reset()
     {
@@ -79,6 +93,8 @@ public class Agent07_ActionGenerator : GuideAgentBase
             await ConnectRealtimeAsync();
         }
 
+        switchTools = FindObjectOfType<SwitchTools>();
+
         Debug.Log("[ActionGenerator] Action Generator initialized");
     }
 
@@ -96,6 +112,9 @@ public class Agent07_ActionGenerator : GuideAgentBase
             outputAudioSource.clip = clip;
             outputAudioSource.Play();
         }
+
+        // Update how long the guide pauses for between turns
+        CheckSilenceThreshold();
     }
 
     public async Task ConnectRealtimeAsync()
@@ -143,6 +162,7 @@ public class Agent07_ActionGenerator : GuideAgentBase
                     input = new
                     {
                         format = new { type = "audio/pcm", rate = SampleRate },
+                        turn_detection = (object)null, // Disable server VAD so playback/noise never interrupts
                         transcription = new { model = "whisper-1" }
                     },
                     output = new
@@ -154,13 +174,9 @@ public class Agent07_ActionGenerator : GuideAgentBase
             }
         };
 
-        //await SendJsonAsync(sessionUpdate);
         await GuideAgentHelpers.SendJsonAsync(_webSocket, sessionUpdate, _cts.Token);
     }
 
-    /// <summary>
-    /// Called when AIGuide initiates a user query so Agent 7 begins listening.
-    /// </summary>
     public async Task StartUserQueryListeningAsync()
     {
         if (!_isConnected)
@@ -172,9 +188,17 @@ public class Agent07_ActionGenerator : GuideAgentBase
         if (string.IsNullOrEmpty(_micDevice)) return;
 
         StopPlayback();
-        //await SendJsonAsync(new { type = "input_audio_buffer.clear" });
+        if (_isResponseActive)
+        {
+            await GuideAgentHelpers.SendJsonAsync(_webSocket, new { type = "response.cancel" }, _cts.Token);
+            _isResponseActive = false;
+        }
+
         await GuideAgentHelpers.SendJsonAsync(_webSocket, new { type = "input_audio_buffer.clear" }, _cts.Token);
 
+        _hasSpoken = false;
+        _silenceTimer = 0f;
+        _isCommittingTurn = false;
         _lastMicPos = 0;
         _totalSamplesSent = 0;
         _isRecording = true;
@@ -182,32 +206,36 @@ public class Agent07_ActionGenerator : GuideAgentBase
         Debug.Log("[ActionGenerator] Started listening to user query.");
     }
 
-    /// <summary>
-    /// Called when AIGuide finishes capturing user speech so Agent 7 commits audio and requests a response.
-    /// </summary>
     public async Task StopUserQueryAndRespondAsync()
     {
-        if (!_isRecording) return;
+        if (!_isRecording || _isCommittingTurn) return;
+        _isCommittingTurn = true;
 
-        await StreamMicrophoneChunkAsync();
-        _isRecording = false;
-
-        if (!string.IsNullOrEmpty(_micDevice) && Microphone.IsRecording(_micDevice))
+        try
         {
-            Microphone.End(_micDevice);
-        }
+            await StreamMicrophoneChunkAsync();
+            _isRecording = false;
+            _hasSpoken = false;
+            _silenceTimer = 0f;
 
-        if (_totalSamplesSent > 0 && _isConnected)
+            if (!string.IsNullOrEmpty(_micDevice) && Microphone.IsRecording(_micDevice))
+            {
+                Microphone.End(_micDevice);
+            }
+
+            if (_totalSamplesSent > 0 && _isConnected)
+            {
+                await GuideAgentHelpers.SendJsonAsync(_webSocket, new { type = "input_audio_buffer.commit" }, _cts.Token);
+                await GuideAgentHelpers.SendJsonAsync(_webSocket, new { type = "response.create" }, _cts.Token);
+                Debug.Log($"[ActionGenerator] Committed {_totalSamplesSent} samples and requested response.");
+            }
+        }
+        finally
         {
-            await GuideAgentHelpers.SendJsonAsync(_webSocket, new { type = "input_audio_buffer.commit" }, _cts.Token);
-            await GuideAgentHelpers.SendJsonAsync(_webSocket, new { type = "response.create" }, _cts.Token);
-            //await SendJsonAsync(new { type = "input_audio_buffer.commit" });
-            //await SendJsonAsync(new { type = "response.create" });
-            Debug.Log($"[ActionGenerator] Committed {_totalSamplesSent} samples and requested response.");
+            _totalSamplesSent = 0;
+            _lastMicPos = 0;
+            _isCommittingTurn = false;
         }
-
-        _totalSamplesSent = 0;
-        _lastMicPos = 0;
     }
 
     public override async Task HandleQueryAsync(string query, SharedAgentBlackboard blackboard)
@@ -220,9 +248,9 @@ public class Agent07_ActionGenerator : GuideAgentBase
             if (!_isConnected) return;
         }
 
-        // If a text query is passed directly from AIGuide/Master rather than mic audio
         if (!string.IsNullOrWhiteSpace(query) && !_isRecording)
         {
+            StopPlayback();
             var textItem = new
             {
                 type = "conversation.item.create",
@@ -236,8 +264,6 @@ public class Agent07_ActionGenerator : GuideAgentBase
 
             await GuideAgentHelpers.SendJsonAsync(_webSocket, textItem, _cts.Token);
             await GuideAgentHelpers.SendJsonAsync(_webSocket, new { type = "response.create" }, _cts.Token);
-            //await SendJsonAsync(textItem);
-            //await SendJsonAsync(new { type = "response.create" });
         }
     }
 
@@ -270,13 +296,49 @@ public class Agent07_ActionGenerator : GuideAgentBase
         _lastMicPos = currentPos;
         if (samples.Length == 0) return;
 
+        float maxVol = 0f;
+        for (int i = 0; i < samples.Length; i++)
+        {
+            float abs = Mathf.Abs(samples[i]);
+            if (abs > maxVol) maxVol = abs;
+        }
+
+        // Mute/zero mic frames during playback so guide audio cannot feed back into the turn
+        if (IsPlayingOutput && maxVol < playbackEchoGateThreshold)
+        {
+            Array.Clear(samples, 0, samples.Length);
+            maxVol = 0f;
+        }
+
+        UpdateSilenceAutoStop(samples, maxVol);
+
         _totalSamplesSent += samples.Length;
         byte[] pcm16 = GuideAgentHelpers.ConvertFloatsToPcm16(samples);
-        //byte[] pcm16 = ConvertFloatsToPcm16(samples);
         string base64Audio = Convert.ToBase64String(pcm16);
 
         await GuideAgentHelpers.SendJsonAsync(_webSocket, new { type = "input_audio_buffer.append", audio = base64Audio }, _cts.Token);
-        //await SendJsonAsync(new { type = "input_audio_buffer.append", audio = base64Audio });
+    }
+
+    private void UpdateSilenceAutoStop(float[] samples, float maxVol)
+    {
+        if (IsPlayingOutput || _isCommittingTurn) return;
+
+        if (maxVol >= voiceVolumeThreshold)
+        {
+            _hasSpoken = true;
+            _silenceTimer = 0f;
+        }
+        else if (_hasSpoken)
+        {
+            _silenceTimer += (float)samples.Length / SampleRate;
+            if (_silenceTimer >= silenceThresholdSeconds)
+            {
+                _hasSpoken = false;
+                _silenceTimer = 0f;
+                OnAutoStopRecording?.Invoke();
+                _ = StopUserQueryAndRespondAsync();
+            }
+        }
     }
 
     private async Task ReceiveLoopAsync()
@@ -334,6 +396,7 @@ public class Agent07_ActionGenerator : GuideAgentBase
                 break;
 
             case "response.created":
+                _isResponseActive = true;
                 _assistantTextBuffer.Clear();
                 break;
 
@@ -343,7 +406,6 @@ public class Agent07_ActionGenerator : GuideAgentBase
                 {
                     byte[] pcm = Convert.FromBase64String(base64Audio);
                     _playbackQueue.Enqueue(GuideAgentHelpers.ConvertPcm16ToFloats(pcm));
-                    //_playbackQueue.Enqueue(ConvertPcm16ToFloats(pcm));
                 }
                 break;
 
@@ -357,6 +419,7 @@ public class Agent07_ActionGenerator : GuideAgentBase
                 break;
 
             case "response.done":
+                _isResponseActive = false;
                 string fullReply = _assistantTextBuffer.ToString().Trim();
                 if (!string.IsNullOrEmpty(fullReply))
                 {
@@ -366,18 +429,11 @@ public class Agent07_ActionGenerator : GuideAgentBase
                 break;
 
             case "error":
+                _isResponseActive = false;
                 Debug.LogError($"[ActionGenerator] Realtime API error: {json}");
                 break;
         }
     }
-
-    /*private async Task SendJsonAsync(object payload)
-    {
-        if (_webSocket == null || _webSocket.State != WebSocketState.Open) return;
-        string json = JsonConvert.SerializeObject(payload);
-        byte[] bytes = Encoding.UTF8.GetBytes(json);
-        await _webSocket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, CancellationToken.None);
-    }*/
 
     public void StopPlayback()
     {
@@ -388,30 +444,16 @@ public class Agent07_ActionGenerator : GuideAgentBase
         while (_playbackQueue.TryDequeue(out _)) { }
     }
 
-    /*private static byte[] ConvertFloatsToPcm16(float[] samples)
+    private void CheckSilenceThreshold()
     {
-        byte[] bytes = new byte[samples.Length * 2];
-        for (int i = 0; i < samples.Length; i++)
+        if (switchTools != null)
         {
-            float clamped = Mathf.Clamp(samples[i], -1f, 1f);
-            short val = (short)(clamped * 32767f);
-            bytes[i * 2] = (byte)(val & 0xff);
-            bytes[i * 2 + 1] = (byte)((val >> 8) & 0xff);
+            if (!Mathf.Approximately(switchTools.silenceThreshold, silenceThresholdSeconds)) // if the switch tools threshold is different
+            {
+                silenceThresholdSeconds = switchTools.silenceThreshold; // adjust our local threshold
+            }
         }
-        return bytes;
     }
-
-    private static float[] ConvertPcm16ToFloats(byte[] pcmBytes)
-    {
-        int sampleCount = pcmBytes.Length / 2;
-        float[] floats = new float[sampleCount];
-        for (int i = 0; i < sampleCount; i++)
-        {
-            short val = BitConverter.ToInt16(pcmBytes, i * 2);
-            floats[i] = val / 32768f;
-        }
-        return floats;
-    }*/
 
     private void OnDestroy()
     {

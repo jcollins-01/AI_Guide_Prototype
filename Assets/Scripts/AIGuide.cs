@@ -115,6 +115,13 @@ public class AIGuide : MonoBehaviour
 
         _agentMaster = masterObj.AddComponent<GuideAgentMaster>();
         _agentMaster.Initialize(this, stateAlignment);
+
+        // Subscribe to the appropriate universal events for the ActionGenerator
+        var agent07 = _agentMaster?.GetAgent<Agent07_ActionGenerator>();
+        if (agent07 != null)
+        {
+            agent07.OnAutoStopRecording += HandleAutoStop;
+        }
     }
 
     /// <summary>
@@ -320,7 +327,7 @@ public class AIGuide : MonoBehaviour
         isRecording = false; // Unlock it so they can press the button again later
 
         // Call the Action Generator agent to stop recording as well
-        _agentMaster.GetAgent<Agent07_ActionGenerator>().StopUserQueryAndRespondAsync();
+        //_agentMaster.GetAgent<Agent07_ActionGenerator>().StopUserQueryAndRespondAsync();
     }
 
     // Checks if a new guide type was assigned and switches prompts accordingly
