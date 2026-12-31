@@ -171,7 +171,7 @@ public class GuideAgentMaster : MonoBehaviour
 
         Type[] agentTypes =
         {
-            typeof(UserStateInference_Template),
+            typeof(Agent01_UserStateInference),
             typeof(UserNeedsIdentifier_Template),
             typeof(PreferenceExtractor_Template),
             typeof(PreferenceResolver_Template),
