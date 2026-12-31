@@ -458,9 +458,11 @@ public class AIGuide : MonoBehaviour
                 // old architecture for capturing images
                 //StartCoroutine(CaptureAndSendContext());
 
+                // new architecture for capturing images
+                StartCoroutine(CaptureImageContext()); // just jump right to the second one
+
                 // Begin calling the Action Generator agent
                 _agentMaster.GetAgent<Agent07_ActionGenerator>().StartUserQueryListeningAsync();
-                Debug.Log("Testing the agent");
             }
             // We DO NOT have a stop condition here. 
             // RealtimeGuideClient will detect silence, stop it, and trigger HandleAutoStop().
@@ -581,7 +583,7 @@ public class AIGuide : MonoBehaviour
         string dynamicContext = perceptionSensor.GetDynamicSpatialContext();
 
         // Send the context once we have the links
-        if (camSystem.converted)
+        /*if (camSystem.converted)
         {
             //Debug.Log("Images converted. Sending to Vision API...");
             if (m_SwitchToolsScript.activeGuideType.Equals(SwitchTools.GuideType.Baseline))
@@ -600,6 +602,25 @@ public class AIGuide : MonoBehaviour
                 Debug.Log(dynamicContext);
                 Debug.Log(UserStateSensor.Instance.LatestState.ToFormattedContextString());
             }
+        }*/
+
+        // Once images convert, 
+        if (camSystem.converted)
+        {
+            Debug.Log("[AIGuide] Images converted. Readying for perception snapshot...");
+
+            QueryVisualSpatialSnapshot querySnapshot = perceptionSensor.RecordQuerySnapshot(
+                dynamicContext,
+                camSystem.viewpointImageBase64,
+                camSystem.birdsEyeImageBase64,
+                camSystem.overheadImageBase64,
+                camSystem.overheadMaskBase64
+            );
+
+            // TEMP: JSON export for logging
+            string snapshotJson = querySnapshot.ToJson(prettyPrint: false);
+            Debug.Log("[AIGuide] Point-at-query snapshot of cameras + space: " + snapshotJson);
+            //Debug.Log(UserStateSensor.Instance.LatestState.ToFormattedContextString());
         }
     }
 

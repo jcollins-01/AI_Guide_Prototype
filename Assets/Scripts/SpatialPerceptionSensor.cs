@@ -56,9 +56,28 @@ public class SpatialPerceptionSnapshot
     }
 }
 
+[Serializable]
+// Specifically for making a snapshot when a user makes a query
+public class QueryVisualSpatialSnapshot
+{
+    public SpatialPerceptionSnapshot spatial = new SpatialPerceptionSnapshot();
+    public string dynamicContextText;
+    public string viewpointImageBase64;
+    public string birdsEyeImageBase64;
+    public string overheadImageBase64;
+    public string overheadMaskBase64;
+
+    public string ToJson(bool prettyPrint = false)
+    {
+        return JsonUtility.ToJson(this, prettyPrint);
+    }
+}
+
 public class SpatialPerceptionSensor : MonoBehaviour
 {
+    // Make instances of each type of snapshot (recurring + point-of-query)
     public static SpatialPerceptionSensor Instance { get; private set; }
+    public QueryVisualSpatialSnapshot LatestQuerySnapshot { get; private set; }
 
     public float viewRadius = 30.0f;
     public LayerMask interactableLayer;
@@ -607,6 +626,37 @@ public class SpatialPerceptionSensor : MonoBehaviour
         if (count == 0) sb.AppendLine("No recognized objects within immediate vicinity.");
 
         return sb.ToString();
+    }
+
+    // Gets the information from the camSystem and sensor at the point a user makes the query (callable by AIGuide)
+    public QueryVisualSpatialSnapshot RecordQuerySnapshot(
+    string dynamicContextText,
+    string viewpointImageBase64,
+    string birdsEyeImageBase64,
+    string overheadImageBase64,
+    string overheadMaskBase64,
+    bool refreshSpatialFirst = true)
+    {
+        SpatialPerceptionSnapshot spatialSnapshot = refreshSpatialFirst
+            ? RefreshSnapshot()
+            : (LatestSnapshot ?? new SpatialPerceptionSnapshot());
+
+        SpatialPerceptionSnapshot frozenSpatial = JsonUtility.FromJson<SpatialPerceptionSnapshot>(
+            JsonUtility.ToJson(spatialSnapshot)
+        );
+
+        QueryVisualSpatialSnapshot bundle = new QueryVisualSpatialSnapshot
+        {
+            spatial = frozenSpatial,
+            dynamicContextText = dynamicContextText,
+            viewpointImageBase64 = viewpointImageBase64,
+            birdsEyeImageBase64 = birdsEyeImageBase64,
+            overheadImageBase64 = overheadImageBase64,
+            overheadMaskBase64 = overheadMaskBase64
+        };
+
+        LatestQuerySnapshot = bundle;
+        return bundle;
     }
 
     private void getCameraSystem()
