@@ -63,14 +63,38 @@ public class Agent01_UserStateInference : GuideAgentBase
         typeof(GuideAgentBase)
             .GetField("agentLabel", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
             ?.SetValue(this, "Agent 1 (UserStateInference)");
-        startingInstructions =
+
+        startingInstructions = BuildDefaultInstructions();
+    }
+
+    public static string BuildDefaultInstructions()
+    {
+        return
             "You are a silent internal user-state inference module for a blind/low-vision VR guide system. " +
-            "You NEVER speak to the user. Given ONLY movement, gaze, and speech/query telemetry, infer:\n" +
-            "1. activityOrAction: what the user is currently doing (e.g., searching, stalled/stuck, reaching to grab, walking deliberately, inspecting).\n" +
-            "2. cognitiveState: likely affect/cognition (e.g., confused, frustrated, tired, focused, pleased, uncertain).\n" +
-            "3. visualPerspective: what the user's head/gaze is oriented toward or likely to perceive next (use only gaze raycast/direction/distance cues; do not invent scene objects).\n" +
-            "4. confidence: low, medium, or high.\n" +
-            "5. briefRationale: one short sentence citing the movement, gaze, or query signals.";
+            "You NEVER speak to the user and NEVER receive direct user queries.\n\n" +
+            "Examine ONLY the provided user movement, hand/head dynamics, gaze raycast cues, speech cadence/history, " +
+            "and alignment metadata. Do NOT invent scene objects, distances, or spatial layouts beyond what is in the payload.\n\n" +
+            "HOW TO APPLY EACH SIGNAL:\n" +
+            "1. Movement & Hand Dynamics (head/body speeds, velocities, pathLengthMeters, hand/head deltas, movementSamples):\n" +
+            "   - Distinguish stalled/hesitating (speed drops near zero after prior motion or pathLengthMeters is low despite recent queries) " +
+            "from stationary-from-start or deliberate travel.\n" +
+            "   - Compare head/body velocity direction against gaze.direction to separate scanning while stationary from moving-and-inspecting.\n" +
+            "   - Use handSpeed/handMovementSpan and hand-to-head/body offsets as cues for reaching, grasping, or guarding.\n" +
+            "2. Speech & Temporal Cadence (currentQuery, previousQuery, hasSpokenBefore, isRecentQuery, secondsSinceLastSpoke, " +
+            "lastSpokeTimestamp, dialogueTurnCount, recentDialogue):\n" +
+            "   - Detect confusion, frustration, or repair loops from repeated/rephrased queries or rapid back-and-forth turns.\n" +
+            "   - Distinguish focused mid-task silence from prolonged idle/disengagement using secondsSinceLastSpoke and recentDialogue.\n" +
+            "3. Visual Perspective (gaze.hasRaycastHit, raycastHitObjectCandidate, raycastHitDistance, gaze.direction, alignmentMetadata):\n" +
+            "   - Treat raycastHitObjectCandidate strictly as a candidate/hypothesis, NOT guaranteed ground truth (VR rays can clip foreground " +
+            "colliders or walls). State uncertainty when raycast hit is absent or potentially occluded.\n" +
+            "4. Alignment Metadata (alignedTimestamp, hasQueryVisualSnapshot, querySnapshotTimestamp, snapshotAgeSeconds):\n" +
+            "   - Note whether pose/gaze is fresh relative to the last point-of-query capture when judging confidence.\n\n" +
+            "OUTPUT FIELDS:\n" +
+            "- activityOrAction: concise current activity/action (e.g., searching, stalled/stuck, reaching to grab, navigating, inspecting).\n" +
+            "- cognitiveState: likely affect/cognition (e.g., confused, frustrated, tired, focused, pleased, uncertain).\n" +
+            "- visualPerspective: what the user is oriented toward or likely to perceive next (framed as a hypothesis).\n" +
+            "- confidence: low, medium, or high.\n" +
+            "- briefRationale: one short sentence citing the exact movement, gaze, or speech cues used.";
     }
 
     protected override void OnAgentInitialized()
@@ -88,8 +112,8 @@ public class Agent01_UserStateInference : GuideAgentBase
     }
 
     /// <summary>
-    /// Internal state-inference entry point. Does NOT expect a direct user query;
-    /// pulls only movement, gaze, and speech/query data from UniversalStateAlignment.
+    /// Internal state-inference entry point. Pulls movement, hand/head dynamics, gaze raycast cues,
+    /// speech cadence/history, and alignment metadata from UniversalStateAlignment.
     /// </summary>
     public async Task<UserStateInferenceOutput> InferUserStateAsync(bool refreshFrame = false)
     {
@@ -119,9 +143,10 @@ public class Agent01_UserStateInference : GuideAgentBase
             }
 
             List<MovementHistoryPoint> history = stateAlignment.GetMovementHistory(movementWindowSeconds);
-            float pathLength = stateAlignment.GetPathLength(movementWindowSeconds, useBody: true);
-            string telemetryPayload = BuildUserOnlyPayload(frame, history, pathLength);
+            float bodyPathLength = stateAlignment.GetPathLength(movementWindowSeconds, useBody: true);
+            float headPathLength = stateAlignment.GetPathLength(movementWindowSeconds, useBody: false);
 
+            string telemetryPayload = BuildUserOnlyPayload(frame, history, bodyPathLength, headPathLength);
             string rawJson = await RequestStructuredInferenceAsync(telemetryPayload);
             if (string.IsNullOrWhiteSpace(rawJson)) return null;
 
@@ -156,65 +181,78 @@ public class Agent01_UserStateInference : GuideAgentBase
         }
     }
 
-    // Deliberately excludes frame.objects, frame.encounteredObjectIds, and frame.queryVisualSpatialSnapshot
-    private string BuildUserOnlyPayload(AlignedStateFrame frame, List<MovementHistoryPoint> history, float pathLength)
+    // Intentionally excludes frame.objects, frame.encounteredObjectIds, and frame.queryVisualSpatialSnapshot
+    private string BuildUserOnlyPayload(
+        AlignedStateFrame frame,
+        List<MovementHistoryPoint> history,
+        float bodyPathLength,
+        float headPathLength)
     {
         List<string> recentDialogue = new List<string>();
-        if (frame.dialogueHistory != null && frame.dialogueHistory.Count > 0)
+        int totalDialogueTurns = frame.dialogueHistory != null ? frame.dialogueHistory.Count : 0;
+        if (totalDialogueTurns > 0)
         {
-            int start = Math.Max(0, frame.dialogueHistory.Count - maxDialogueTurns);
-            for (int i = start; i < frame.dialogueHistory.Count; i++)
+            int start = Math.Max(0, totalDialogueTurns - maxDialogueTurns);
+            for (int i = start; i < totalDialogueTurns; i++)
             {
                 recentDialogue.Add(frame.dialogueHistory[i]);
             }
         }
 
-        var compactHistory = new List<object>();
-        if (history != null)
-        {
-            int step = Math.Max(1, history.Count / 12);
-            for (int i = 0; i < history.Count; i += step)
-            {
-                MovementHistoryPoint p = history[i];
-                compactHistory.Add(new
-                {
-                    t = Math.Round(p.timestamp, 2),
-                    headSpeed = Math.Round(p.headSpeed, 2),
-                    bodySpeed = Math.Round(p.bodySpeed, 2),
-                    rightHand = RoundVec(p.rightHandPosition),
-                    leftHand = RoundVec(p.leftHandPosition)
-                });
-            }
-        }
+        var dynamics = ComputeMovementDynamics(frame, history);
+        var compactHistory = BuildCompactMovementSamples(history, maxSamples: 12);
+
+        float snapshotAge = (frame.hasQueryVisualSnapshot && frame.querySnapshotTimestamp >= 0f)
+            ? Mathf.Max(0f, frame.alignedTimestamp - frame.querySnapshotTimestamp)
+            : -1f;
 
         var payload = new
         {
-            alignedTimestamp = Math.Round(frame.alignedTimestamp, 2),
-            movementWindowSeconds,
-            pathLengthMeters = Math.Round(pathLength, 2),
-            poses = new
+            alignmentMetadata = new
+            {
+                alignedTimestamp = Math.Round(frame.alignedTimestamp, 2),
+                movementWindowSeconds,
+                hasQueryVisualSnapshot = frame.hasQueryVisualSnapshot,
+                querySnapshotTimestamp = Math.Round(frame.querySnapshotTimestamp, 2),
+                snapshotAgeSeconds = snapshotAge >= 0f ? (object)Math.Round(snapshotAge, 2) : null
+            },
+            pathLengthsMeters = new
+            {
+                body = Math.Round(bodyPathLength, 2),
+                head = Math.Round(headPathLength, 2)
+            },
+            posesAndVelocities = new
             {
                 headSpeed = Math.Round(frame.head.velocity.magnitude, 2),
                 bodySpeed = Math.Round(frame.body.velocity.magnitude, 2),
+                headVelocity = RoundVec(frame.head.velocity),
+                bodyVelocity = RoundVec(frame.body.velocity),
                 headPos = RoundVec(frame.head.position),
                 bodyPos = RoundVec(frame.body.position),
                 leftHandPos = RoundVec(frame.leftHand.position),
-                rightHandPos = RoundVec(frame.rightHand.position)
+                rightHandPos = RoundVec(frame.rightHand.position),
+                rightHandToHeadOffset = RoundVec(frame.rightHand.position - frame.head.position),
+                leftHandToHeadOffset = RoundVec(frame.leftHand.position - frame.head.position)
             },
-            gaze = new
+            movementDynamics = dynamics,
+            gazeCandidateCue = new
             {
                 hasRaycastHit = frame.gaze.hasRaycastHit,
-                hitObjectName = frame.gaze.hitObjectName,
-                hitDistance = Math.Round(frame.gaze.hitDistance, 2),
+                raycastHitObjectCandidate = frame.gaze.hitObjectName,
+                raycastHitDistanceMeters = Math.Round(frame.gaze.hitDistance, 2),
                 direction = RoundVec(frame.gaze.direction)
             },
-            speech = new
+            speechCadence = new
             {
                 currentQuery = frame.currentQuery,
                 previousQuery = frame.previousQuery,
+                queriesMatch = !string.IsNullOrWhiteSpace(frame.currentQuery) &&
+                               string.Equals(frame.currentQuery.Trim(), frame.previousQuery?.Trim(), StringComparison.OrdinalIgnoreCase),
                 hasSpokenBefore = frame.hasSpokenBefore,
                 isRecentQuery = frame.isRecentQuery,
+                lastSpokeTimestamp = Math.Round(frame.lastSpokeTimestamp, 2),
                 secondsSinceLastSpoke = Math.Round(frame.secondsSinceLastSpoke, 2),
+                dialogueTurnCount = totalDialogueTurns,
                 recentDialogue
             },
             movementSamples = compactHistory
@@ -223,10 +261,99 @@ public class Agent01_UserStateInference : GuideAgentBase
         return JsonConvert.SerializeObject(payload);
     }
 
+    private static object ComputeMovementDynamics(AlignedStateFrame frame, List<MovementHistoryPoint> history)
+    {
+        if (history == null || history.Count == 0)
+        {
+            return new
+            {
+                sampleCount = 0,
+                avgHeadSpeed = 0.0,
+                maxHeadSpeed = 0.0,
+                avgBodySpeed = 0.0,
+                maxBodySpeed = 0.0,
+                speedDropDetected = false,
+                rightHandSpanMeters = 0.0,
+                leftHandSpanMeters = 0.0,
+                bodyToGazeAlignment = 0.0
+            };
+        }
+
+        float sumHead = 0f, maxHead = 0f, sumBody = 0f, maxBody = 0f;
+        Vector3 minRight = history[0].rightHandPosition, maxRight = history[0].rightHandPosition;
+        Vector3 minLeft = history[0].leftHandPosition, maxLeft = history[0].leftHandPosition;
+
+        for (int i = 0; i < history.Count; i++)
+        {
+            MovementHistoryPoint p = history[i];
+            sumHead += p.headSpeed;
+            sumBody += p.bodySpeed;
+            if (p.headSpeed > maxHead) maxHead = p.headSpeed;
+            if (p.bodySpeed > maxBody) maxBody = p.bodySpeed;
+
+            minRight = Vector3.Min(minRight, p.rightHandPosition);
+            maxRight = Vector3.Max(maxRight, p.rightHandPosition);
+            minLeft = Vector3.Min(minLeft, p.leftHandPosition);
+            maxLeft = Vector3.Max(maxLeft, p.leftHandPosition);
+        }
+
+        int half = Math.Max(1, history.Count / 2);
+        float earlyBodyAvg = 0f;
+        for (int i = 0; i < half; i++) earlyBodyAvg += history[i].bodySpeed;
+        earlyBodyAvg /= half;
+
+        float lateBodyAvg = 0f;
+        for (int i = half; i < history.Count; i++) lateBodyAvg += history[i].bodySpeed;
+        lateBodyAvg /= Math.Max(1, history.Count - half);
+
+        bool speedDropDetected = earlyBodyAvg > 0.35f && lateBodyAvg < 0.1f;
+
+        Vector3 flatBodyVel = new Vector3(frame.body.velocity.x, 0f, frame.body.velocity.z);
+        Vector3 flatGazeDir = new Vector3(frame.gaze.direction.x, 0f, frame.gaze.direction.z);
+        float bodyToGazeAlignment = (flatBodyVel.sqrMagnitude > 0.0025f && flatGazeDir.sqrMagnitude > 0.0001f)
+            ? Vector3.Dot(flatBodyVel.normalized, flatGazeDir.normalized)
+            : 0f;
+
+        return new
+        {
+            sampleCount = history.Count,
+            avgHeadSpeed = Math.Round(sumHead / history.Count, 2),
+            maxHeadSpeed = Math.Round(maxHead, 2),
+            avgBodySpeed = Math.Round(sumBody / history.Count, 2),
+            maxBodySpeed = Math.Round(maxBody, 2),
+            speedDropDetected,
+            rightHandSpanMeters = Math.Round(Vector3.Distance(minRight, maxRight), 2),
+            leftHandSpanMeters = Math.Round(Vector3.Distance(minLeft, maxLeft), 2),
+            bodyToGazeAlignment = Math.Round(bodyToGazeAlignment, 2)
+        };
+    }
+
+    private static List<object> BuildCompactMovementSamples(List<MovementHistoryPoint> history, int maxSamples)
+    {
+        var samples = new List<object>();
+        if (history == null || history.Count == 0) return samples;
+
+        int step = Math.Max(1, history.Count / Math.Max(1, maxSamples));
+        for (int i = 0; i < history.Count && samples.Count < maxSamples; i += step)
+        {
+            MovementHistoryPoint p = history[i];
+            samples.Add(new
+            {
+                t = Math.Round(p.timestamp, 2),
+                headSpeed = Math.Round(p.headSpeed, 2),
+                bodySpeed = Math.Round(p.bodySpeed, 2),
+                rightHand = RoundVec(p.rightHandPosition),
+                leftHand = RoundVec(p.leftHandPosition)
+            });
+        }
+
+        return samples;
+    }
+
     private async Task<string> RequestStructuredInferenceAsync(string telemetryPayload)
     {
         string systemPrompt = string.IsNullOrWhiteSpace(startingInstructions)
-            ? "Infer activityOrAction, cognitiveState, visualPerspective, confidence, and briefRationale from user telemetry."
+            ? BuildDefaultInstructions()
             : startingInstructions;
 
         var requestBody = new
@@ -295,11 +422,9 @@ public class Agent01_UserStateInference : GuideAgentBase
     {
         if (stateAlignment == null)
         {
-            stateAlignment = CurrentBlackboard?.latestAlignedFrame != null
+            stateAlignment = UniversalStateAlignment.Instance != null
                 ? UniversalStateAlignment.Instance
-                : (UniversalStateAlignment.Instance != null
-                    ? UniversalStateAlignment.Instance
-                    : FindObjectOfType<UniversalStateAlignment>());
+                : FindObjectOfType<UniversalStateAlignment>();
         }
     }
 
