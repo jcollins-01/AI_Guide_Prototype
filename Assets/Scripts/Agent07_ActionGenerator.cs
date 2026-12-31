@@ -574,6 +574,8 @@ public class Agent07_ActionGenerator : GuideAgentBase
                 {
                     Debug.Log($"[ActionGenerator] User said: {transcript}");
                     WriteSharedNote("last_user_transcript", transcript);
+                    // SENSOR HOOK: Save transcript and update last-spoke timestamp
+                    UserStateSensor.Instance?.RecordUserSpeech(transcript);
                 }
                 break;
 

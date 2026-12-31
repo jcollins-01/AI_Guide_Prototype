@@ -60,6 +60,8 @@ public class SpatialPerceptionSnapshot
 // Specifically for making a snapshot when a user makes a query
 public class QueryVisualSpatialSnapshot
 {
+    public float snapshotTimestamp;
+    public string isoTimestampUtc;
     public SpatialPerceptionSnapshot spatial = new SpatialPerceptionSnapshot();
     public string dynamicContextText;
     public string viewpointImageBase64;
@@ -647,6 +649,8 @@ public class SpatialPerceptionSensor : MonoBehaviour
 
         QueryVisualSpatialSnapshot bundle = new QueryVisualSpatialSnapshot
         {
+            snapshotTimestamp = Time.time,
+            isoTimestampUtc = DateTime.UtcNow.ToString("o"),
             spatial = frozenSpatial,
             dynamicContextText = dynamicContextText,
             viewpointImageBase64 = viewpointImageBase64,

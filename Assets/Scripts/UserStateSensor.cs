@@ -295,17 +295,6 @@ public class UserStateSensor : MonoBehaviour
         InvokeRepeating(nameof(CaptureUserState), SweepStartDelay, SweepRepeatRate);
     }
 
-    private void Update()
-    {
-        if (Input.GetKeyDown(KeyCode.T))
-        {
-            //Debug.Log(GetLiveFormattedContextString());
-            //Debug.Log(GetSnapshotJson(prettyPrint: true));
-            string alignedJson = UniversalStateAlignment.Instance.GetLatestFrameJson(prettyPrint: true, refreshFirst: true);
-            Debug.Log(alignedJson);
-        }
-    }
-
     void OnDestroy()
     {
         if (Instance == this)

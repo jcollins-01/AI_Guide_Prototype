@@ -62,6 +62,11 @@ public class AlignedStateFrame
     public List<string> encounteredObjectIds = new List<string>();
     public List<AlignedObjectSummary> objects = new List<AlignedObjectSummary>();
 
+    // Point-of-query visual + spatial capture (when available)
+    public bool hasQueryVisualSnapshot;
+    public float querySnapshotTimestamp = -1f;
+    public QueryVisualSpatialSnapshot queryVisualSpatialSnapshot;
+
     public string ToJson(bool prettyPrint = false)
     {
         return JsonUtility.ToJson(this, prettyPrint);
@@ -86,6 +91,12 @@ public class UniversalStateAlignment : MonoBehaviour
     [Tooltip("Optional: also capture a frame whenever a new user utterance completes.")]
     public bool alignOnNewSpeech = true;
 
+    [Tooltip("Keep at most this many query visual/spatial snapshots in memory (screenshots are large).")]
+    public int maxQuerySnapshotHistory = 30;
+
+    public QueryVisualSpatialSnapshot LatestQuerySnapshot { get; private set; }
+    public List<QueryVisualSpatialSnapshot> QuerySnapshotHistory { get; private set; } = new List<QueryVisualSpatialSnapshot>();
+
     public AlignedStateFrame LatestAlignedFrame { get; private set; }
     public List<AlignedStateFrame> AlignedHistory { get; private set; } = new List<AlignedStateFrame>();
     public List<MovementHistoryPoint> MovementHistory { get; private set; } = new List<MovementHistoryPoint>();
@@ -95,6 +106,97 @@ public class UniversalStateAlignment : MonoBehaviour
 
     private const float AlignStartDelay = 0.2f;
     private const float AlignRepeatRate = 0.5f;
+
+    [Serializable]
+    private class AlignedFrameDebugView
+    {
+        public float alignedTimestamp;
+        public string isoTimestampUtc;
+        public string currentQuery;
+        public string previousQuery;
+        public bool hasSpokenBefore;
+        public int dialogueHistoryCount;
+        public int totalObjectsEncounteredUpToNow;
+        public int nearbyObjectsCount;
+        public bool hasQueryVisualSnapshot;
+        public float querySnapshotTimestamp;
+        public string queryDynamicContextText;
+        public int viewpointBase64Length;
+        public int birdsEyeBase64Length;
+        public int overheadBase64Length;
+        public int overheadMaskBase64Length;
+        public int alignedHistoryCount;
+        public int querySnapshotHistoryCount;
+        public int movementHistoryCount;
+    }
+
+    public string GetLatestFrameDebugJson(bool prettyPrint = true, bool refreshFirst = true)
+    {
+        AlignedStateFrame frame = GetLatestFrame(refreshFirst);
+        if (frame == null) return "{}";
+
+        var q = frame.queryVisualSpatialSnapshot ?? LatestQuerySnapshot;
+
+        AlignedFrameDebugView view = new AlignedFrameDebugView
+        {
+            alignedTimestamp = frame.alignedTimestamp,
+            isoTimestampUtc = frame.isoTimestampUtc,
+            currentQuery = frame.currentQuery,
+            previousQuery = frame.previousQuery,
+            hasSpokenBefore = frame.hasSpokenBefore,
+            dialogueHistoryCount = frame.dialogueHistory != null ? frame.dialogueHistory.Count : 0,
+            totalObjectsEncounteredUpToNow = frame.totalObjectsEncounteredUpToNow,
+            nearbyObjectsCount = frame.nearbyObjectsCount,
+            hasQueryVisualSnapshot = frame.hasQueryVisualSnapshot || q != null,
+            querySnapshotTimestamp = q != null ? q.snapshotTimestamp : -1f,
+            queryDynamicContextText = q != null ? q.dynamicContextText : string.Empty,
+            viewpointBase64Length = q != null && q.viewpointImageBase64 != null ? q.viewpointImageBase64.Length : 0,
+            birdsEyeBase64Length = q != null && q.birdsEyeImageBase64 != null ? q.birdsEyeImageBase64.Length : 0,
+            overheadBase64Length = q != null && q.overheadImageBase64 != null ? q.overheadImageBase64.Length : 0,
+            overheadMaskBase64Length = q != null && q.overheadMaskBase64 != null ? q.overheadMaskBase64.Length : 0,
+            alignedHistoryCount = AlignedHistory.Count,
+            querySnapshotHistoryCount = QuerySnapshotHistory.Count,
+            movementHistoryCount = MovementHistory.Count
+        };
+
+        return JsonUtility.ToJson(view, prettyPrint);
+    }
+
+    public string DumpLatestFrameToFile(string fileName = "universal_state_debug.json", bool includeBase64 = false)
+    {
+        AlignedStateFrame frame = GetLatestFrame(refreshFirst: true);
+        if (frame == null) return string.Empty;
+
+        string json;
+        if (includeBase64)
+        {
+            json = frame.ToJson(prettyPrint: true);
+        }
+        else
+        {
+            // Shallow clone for disk inspection without megabyte image strings
+            var q = frame.queryVisualSpatialSnapshot;
+            var safeQuery = q == null ? null : new QueryVisualSpatialSnapshot
+            {
+                snapshotTimestamp = q.snapshotTimestamp,
+                isoTimestampUtc = q.isoTimestampUtc,
+                spatial = q.spatial,
+                dynamicContextText = q.dynamicContextText,
+                viewpointImageBase64 = string.IsNullOrEmpty(q.viewpointImageBase64) ? "" : $"<base64 len={q.viewpointImageBase64.Length}>",
+                birdsEyeImageBase64 = string.IsNullOrEmpty(q.birdsEyeImageBase64) ? "" : $"<base64 len={q.birdsEyeImageBase64.Length}>",
+                overheadImageBase64 = string.IsNullOrEmpty(q.overheadImageBase64) ? "" : $"<base64 len={q.overheadImageBase64.Length}>",
+                overheadMaskBase64 = string.IsNullOrEmpty(q.overheadMaskBase64) ? "" : $"<base64 len={q.overheadMaskBase64.Length}>"
+            };
+
+            var copy = JsonUtility.FromJson<AlignedStateFrame>(JsonUtility.ToJson(frame));
+            copy.queryVisualSpatialSnapshot = safeQuery;
+            json = copy.ToJson(prettyPrint: true);
+        }
+
+        string path = System.IO.Path.Combine(Application.persistentDataPath, fileName);
+        System.IO.File.WriteAllText(path, json);
+        return path;
+    }
 
     void Awake()
     {
@@ -127,6 +229,63 @@ public class UniversalStateAlignment : MonoBehaviour
                 AlignCurrentState();
             }
         }
+
+        // Press T: compact JSON summary + human-readable live log (no base64 spam)
+        if (Input.GetKeyDown(KeyCode.T))
+        {
+            Debug.Log(GetAlignedSummaryText(refreshFirst: true));
+            Debug.Log(GetLatestFrameDebugJson(prettyPrint: true, refreshFirst: true));
+        }
+
+        // Press F9: write full JSON snapshot to disk
+        if (Input.GetKeyDown(KeyCode.F9))
+        {
+            string path = DumpLatestFrameToFile(includeBase64: false); // switch to true to examine the raw image strings
+            string help = DumpQueryHistorySummaryToFile();
+            Debug.Log($"[UniversalStateAlignment] Dumped frame to: {path} and helper to {help}");
+        }
+    }
+
+    [ContextMenu("Dump Latest Frame To File (Metadata Only)")]
+    private void ContextMenuDumpMetadata()
+    {
+        string path = DumpLatestFrameToFile(includeBase64: false);
+        Debug.Log($"[UniversalStateAlignment] Dumped frame to: {path}");
+    }
+
+    public string DumpQueryHistorySummaryToFile(string fileName = "query_snapshots_history.json")
+    {
+        var entries = new List<AlignedFrameDebugView>();
+        foreach (var q in QuerySnapshotHistory)
+        {
+            if (q == null) continue;
+            entries.Add(new AlignedFrameDebugView
+            {
+                alignedTimestamp = q.snapshotTimestamp,
+                isoTimestampUtc = q.isoTimestampUtc,
+                totalObjectsEncounteredUpToNow = q.spatial != null ? q.spatial.totalEncounteredCount : 0,
+                nearbyObjectsCount = q.spatial != null ? q.spatial.nearbyObjectCount : 0,
+                hasQueryVisualSnapshot = true,
+                querySnapshotTimestamp = q.snapshotTimestamp,
+                queryDynamicContextText = q.dynamicContextText,
+                viewpointBase64Length = q.viewpointImageBase64 != null ? q.viewpointImageBase64.Length : 0,
+                birdsEyeBase64Length = q.birdsEyeImageBase64 != null ? q.birdsEyeImageBase64.Length : 0,
+                overheadBase64Length = q.overheadImageBase64 != null ? q.overheadImageBase64.Length : 0,
+                overheadMaskBase64Length = q.overheadMaskBase64 != null ? q.overheadMaskBase64.Length : 0,
+                querySnapshotHistoryCount = QuerySnapshotHistory.Count
+            });
+        }
+
+        string json = JsonUtility.ToJson(new QueryHistoryDebugWrapper { snapshots = entries }, true);
+        string path = System.IO.Path.Combine(Application.persistentDataPath, fileName);
+        System.IO.File.WriteAllText(path, json);
+        return path;
+    }
+
+    [Serializable]
+    private class QueryHistoryDebugWrapper
+    {
+        public List<AlignedFrameDebugView> snapshots = new List<AlignedFrameDebugView>();
     }
 
     void OnDestroy()
@@ -212,21 +371,31 @@ public class UniversalStateAlignment : MonoBehaviour
 
         AlignedStateFrame frame = new AlignedStateFrame
         {
+            // timestamp
             alignedTimestamp = now,
             isoTimestampUtc = isoNow,
+            // point-of-query visual and spatial snapshot
+            hasQueryVisualSnapshot = LatestQuerySnapshot != null,
+            querySnapshotTimestamp = LatestQuerySnapshot != null ? LatestQuerySnapshot.snapshotTimestamp : -1f,
+            queryVisualSpatialSnapshot = LatestQuerySnapshot,
+            // continuous positioning data
             head = userSnap.head,
             leftHand = userSnap.leftHand,
             rightHand = userSnap.rightHand,
             body = userSnap.body,
             gaze = userSnap.gaze,
+            // recorded query itself
             currentQuery = userSnap.currentQuery,
             previousQuery = userSnap.previousQuery,
+            // temporal info on query
             lastSpokeTimestamp = userSnap.lastSpokeTimestamp,
             secondsSinceLastSpoke = liveSecondsSinceSpoke,
             hasSpokenBefore = userSnap.hasSpokenBefore,
             isRecentQuery = liveIsRecent,
+            // overall stats/summary information
             dialogueHistory = dialogueCopy,
             totalObjectsEncounteredUpToNow = spatialSnap.totalEncounteredCount,
+            // object-specific data
             nearbyObjectsCount = spatialSnap.nearbyObjectCount,
             encounteredObjectIds = objectIds,
             objects = alignedObjects
@@ -263,6 +432,72 @@ public class UniversalStateAlignment : MonoBehaviour
         }
 
         return LatestAlignedFrame;
+    }
+
+    /// <summary>
+    /// Ingests a point-of-query visual/spatial snapshot from AIGuide/SpatialPerceptionSensor,
+    /// stores it in the running history, and optionally triggers an aligned frame immediately.
+    /// </summary>
+    public AlignedStateFrame RecordQueryVisualSpatialSnapshot(
+        QueryVisualSpatialSnapshot snapshot,
+        bool alignFrameNow = true)
+    {
+        if (snapshot == null)
+            return LatestAlignedFrame;
+
+        if (snapshot.snapshotTimestamp <= 0f)
+        {
+            snapshot.snapshotTimestamp = Time.time;
+        }
+        if (string.IsNullOrEmpty(snapshot.isoTimestampUtc))
+        {
+            snapshot.isoTimestampUtc = DateTime.UtcNow.ToString("o");
+        }
+
+        // TEMP
+        Debug.Log($"[UniversalState] testing bird's eye capture: {snapshot.birdsEyeImageBase64?.Length ?? -1}");
+
+        LatestQuerySnapshot = snapshot;
+
+        if (maxQuerySnapshotHistory > 0)
+        {
+            QuerySnapshotHistory.Add(snapshot);
+            if (QuerySnapshotHistory.Count > maxQuerySnapshotHistory)
+            {
+                QuerySnapshotHistory.RemoveAt(0);
+            }
+        }
+
+        AlignedStateFrame frame = alignFrameNow ? AlignCurrentState() : LatestAlignedFrame;
+        if (frame != null)
+        {
+            frame.hasQueryVisualSnapshot = true;
+            frame.querySnapshotTimestamp = snapshot.snapshotTimestamp;
+            frame.queryVisualSpatialSnapshot = snapshot;
+        }
+
+        return frame;
+    }
+
+    public QueryVisualSpatialSnapshot GetQuerySnapshotNearestTimestamp(float targetTimestamp)
+    {
+        if (QuerySnapshotHistory.Count == 0)
+            return LatestQuerySnapshot;
+
+        QueryVisualSpatialSnapshot best = QuerySnapshotHistory[0];
+        float bestDiff = Mathf.Abs(best.snapshotTimestamp - targetTimestamp);
+
+        for (int i = 1; i < QuerySnapshotHistory.Count; i++)
+        {
+            float diff = Mathf.Abs(QuerySnapshotHistory[i].snapshotTimestamp - targetTimestamp);
+            if (diff < bestDiff)
+            {
+                bestDiff = diff;
+                best = QuerySnapshotHistory[i];
+            }
+        }
+
+        return best;
     }
 
     // =========================================================================

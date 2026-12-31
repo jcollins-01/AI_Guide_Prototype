@@ -604,10 +604,11 @@ public class AIGuide : MonoBehaviour
             }
         }*/
 
-        // Once images convert, 
+        // Once we have the links, put everything into a snapshot for the universal state alignment
         if (camSystem.converted)
         {
             Debug.Log("[AIGuide] Images converted. Readying for perception snapshot...");
+            Debug.Log($"[AIGuide] testing bird's eye capture: {camSystem.birdsEyeImageBase64?.Length ?? -1}");
 
             QueryVisualSpatialSnapshot querySnapshot = perceptionSensor.RecordQuerySnapshot(
                 dynamicContext,
@@ -617,9 +618,15 @@ public class AIGuide : MonoBehaviour
                 camSystem.overheadMaskBase64
             );
 
+            // hands the information to the universal state alignment
+            if (UniversalStateAlignment.Instance != null)
+            {
+                UniversalStateAlignment.Instance.RecordQueryVisualSpatialSnapshot(querySnapshot, alignFrameNow: true);
+            }
+
             // TEMP: JSON export for logging
-            string snapshotJson = querySnapshot.ToJson(prettyPrint: false);
-            Debug.Log("[AIGuide] Point-at-query snapshot of cameras + space: " + snapshotJson);
+            //string snapshotJson = querySnapshot.ToJson(prettyPrint: false);
+            //Debug.Log("[AIGuide] Point-at-query snapshot of cameras + space: " + snapshotJson);
             //Debug.Log(UserStateSensor.Instance.LatestState.ToFormattedContextString());
         }
     }
