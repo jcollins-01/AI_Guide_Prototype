@@ -13,6 +13,8 @@ public class AIGuide : MonoBehaviour
     [SerializeField] private UniversalStateAlignment stateAlignment;
     private GuideAgentMaster _agentMaster;
     private bool _isCapturingQuery;
+    // Vars for tracking agent turns in the multi-agent architecture
+    private int _activeTurnId = -1;
 
     // Variables to hold scripts we need access to
     private AutomaticGuide m_AutomatedGuideScript;
@@ -459,10 +461,15 @@ public class AIGuide : MonoBehaviour
                 //StartCoroutine(CaptureAndSendContext());
 
                 // new architecture for capturing images
+                _activeTurnId = _agentMaster.BeginTurn(Time.time);
                 StartCoroutine(CaptureImageContext()); // just jump right to the second one
 
-                // Begin calling the Action Generator agent
-                _agentMaster.GetAgent<Agent07_ActionGenerator>().StartUserQueryListeningAsync();
+                // Begin calling the Action Generator agent + all other query-triggered agents
+                var actionGen = _agentMaster.GetAgent<Agent07_ActionGenerator>();
+                var userStateAgent = _agentMaster.GetAgent<Agent01_UserStateInference>();
+
+                _ = actionGen?.StartUserQueryListeningAsync();
+                
             }
             // We DO NOT have a stop condition here. 
             // RealtimeGuideClient will detect silence, stop it, and trigger HandleAutoStop().
@@ -608,7 +615,6 @@ public class AIGuide : MonoBehaviour
         if (camSystem.converted)
         {
             Debug.Log("[AIGuide] Images converted. Readying for perception snapshot...");
-            Debug.Log($"[AIGuide] testing bird's eye capture: {camSystem.birdsEyeImageBase64?.Length ?? -1}");
 
             QueryVisualSpatialSnapshot querySnapshot = perceptionSensor.RecordQuerySnapshot(
                 dynamicContext,

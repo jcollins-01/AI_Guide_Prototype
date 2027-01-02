@@ -55,6 +55,9 @@ public class Agent01_UserStateInference : GuideAgentBase
     public string LatestInferenceText { get; private set; } = string.Empty;
     public bool IsInferring { get; private set; }
 
+    // For tracking turns
+    private int _activeTurnId = -1;
+
     private void Reset()
     {
         typeof(GuideAgentBase)
@@ -91,7 +94,7 @@ public class Agent01_UserStateInference : GuideAgentBase
             "   - Note whether pose/gaze is fresh relative to the last point-of-query capture when judging confidence.\n\n" +
             "OUTPUT FIELDS:\n" +
             "- activityOrAction: concise current activity/action (e.g., searching, stalled/stuck, reaching to grab, navigating, inspecting).\n" +
-            "- cognitiveState: likely affect/cognition (e.g., confused, frustrated, tired, focused, pleased, uncertain).\n" +
+            "- cognitiveState: likely affect/cognition (e.g., confused, frustrated, tired, focused, pleased, uncertain - other emotions are also fine).\n" +
             "- visualPerspective: what the user is oriented toward or likely to perceive next (framed as a hypothesis).\n" +
             "- confidence: low, medium, or high.\n" +
             "- briefRationale: one short sentence citing the exact movement, gaze, or speech cues used.";
@@ -100,6 +103,21 @@ public class Agent01_UserStateInference : GuideAgentBase
     protected override void OnAgentInitialized()
     {
         ResolveAlignment();
+        if (stateAlignment != null)
+            stateAlignment.OnQueryReady += HandleQueryReady;
+    }
+
+    private void OnDestroy()
+    {
+        if (stateAlignment != null)
+            stateAlignment.OnQueryReady -= HandleQueryReady;
+    }
+
+    // THIS IS WHAT CALLS THE AGENT 01 ONCE WE HAVE THE TRANSCRIBED QUERY IN UNIVERSAL STATE ALIGNMENT
+    private void HandleQueryReady(string query, AlignedStateFrame frame)
+    {
+        int turnId = Master != null ? Master.CurrentTurnId : -1;
+        _ = InferUserStateAsync(refreshFrame: false, turnId: turnId);
     }
 
     public override void ReceiveSharedState(SharedAgentBlackboard blackboard)
@@ -115,7 +133,7 @@ public class Agent01_UserStateInference : GuideAgentBase
     /// Internal state-inference entry point. Pulls movement, hand/head dynamics, gaze raycast cues,
     /// speech cadence/history, and alignment metadata from UniversalStateAlignment.
     /// </summary>
-    public async Task<UserStateInferenceOutput> InferUserStateAsync(bool refreshFrame = false)
+    public async Task<UserStateInferenceOutput> InferUserStateAsync(bool refreshFrame = false, int turnId = -1)
     {
         if (IsInferring) return LatestInference;
 
@@ -132,6 +150,8 @@ public class Agent01_UserStateInference : GuideAgentBase
             return null;
         }
 
+        // Track the current turn
+        _activeTurnId = turnId >= 0 ? turnId : (Master != null ? Master.CurrentTurnId : -1);
         IsInferring = true;
         try
         {
@@ -156,6 +176,8 @@ public class Agent01_UserStateInference : GuideAgentBase
             parsed.sourceTimestamp = frame.alignedTimestamp;
             LatestInference = parsed;
             LatestInferenceText = parsed.ToStructuredText();
+            // logging the turn/decision made by this agent
+            Master?.RecordInferenceLog(AgentSlot, AgentLabel, LatestInferenceText, _activeTurnId);
 
             WriteSharedNote(summaryNoteKey, LatestInferenceText);
             if (Master != null)

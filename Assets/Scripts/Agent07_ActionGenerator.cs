@@ -57,6 +57,9 @@ public class Agent07_ActionGenerator : GuideAgentBase
     private const string DefaultBaseInstructions = "No specific instruction."; // matches the GuideAgentBase so we know when we need to switch it
     private bool _isSubscribedToGuideConfig;
 
+    // Critical event for allowing other agents to quickly query universal state alignment for the query if they need it
+    public event Action<string> OnUserTranscriptCompleted;
+
     private void Reset()
     {
         typeof(GuideAgentBase)
@@ -576,6 +579,7 @@ public class Agent07_ActionGenerator : GuideAgentBase
                     WriteSharedNote("last_user_transcript", transcript);
                     // SENSOR HOOK: Save transcript and update last-spoke timestamp
                     UserStateSensor.Instance?.RecordUserSpeech(transcript);
+                    OnUserTranscriptCompleted?.Invoke(transcript); // Let the user state alignment know that we have the query
                 }
                 break;
 

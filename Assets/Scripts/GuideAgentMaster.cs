@@ -24,10 +24,24 @@ public class AgentMessage
     public float timestamp;
 }
 
-/// <summary>
-/// Shared state packet kept synchronized across all 7 agents so everyone stays on the same page.
-/// </summary>
+// Purely to help us audit and keep track of when the non-speech agents produce output
 [Serializable]
+public struct AgentInferenceLogEntry
+{
+    public int turnId;
+    public GuideAgentSlot agentSlot;
+    public string agentLabel;
+    public float unityTime;
+    public string isoTimestampUtc;
+    public float elapsedSinceQueryStartSec;
+    public float elapsedSinceSpeechStopSec;
+    public string summaryText;
+}
+
+    /// <summary>
+    /// Shared state packet kept synchronized across all 7 agents so everyone stays on the same page.
+    /// </summary>
+    [Serializable]
 public class SharedAgentBlackboard
 {
     public float lastSyncTimestamp;
@@ -85,6 +99,12 @@ public class GuideAgentMaster : MonoBehaviour
     public event Action<AgentMessage> OnMessageRouted;
 
     private float _nextAutoSyncTime;
+
+    // Vars for auditing the non-speech responses + keeping them aligned with the queries that trigger them
+    public int CurrentTurnId { get; private set; }
+    public float CurrentQueryStartTime { get; private set; }
+    public float CurrentSpeechStopTime { get; private set; }
+    public List<AgentInferenceLogEntry> InferenceLogs { get; } = new List<AgentInferenceLogEntry>();
 
     private void Awake()
     {
@@ -336,6 +356,44 @@ public class GuideAgentMaster : MonoBehaviour
                 agent.ReceiveAgentMessage(msg, Blackboard);
             }
         }
+    }
+
+    // Methods below for handling turns and keeping non-speech agents tracked
+    public int BeginTurn(float queryStartTime)
+    {
+        CurrentTurnId++;
+        CurrentQueryStartTime = queryStartTime;
+        CurrentSpeechStopTime = -1f;
+        return CurrentTurnId;
+    }
+
+    public void MarkSpeechStopped(float speechStopTime)
+    {
+        CurrentSpeechStopTime = speechStopTime;
+    }
+
+    public void RecordInferenceLog(GuideAgentSlot slot, string label, string summaryText, int turnId = -1)
+    {
+        int resolvedTurnId = turnId >= 0 ? turnId : CurrentTurnId;
+        float now = Time.time;
+
+        var entry = new AgentInferenceLogEntry
+        {
+            turnId = resolvedTurnId,
+            agentSlot = slot,
+            agentLabel = label,
+            unityTime = now,
+            isoTimestampUtc = DateTime.UtcNow.ToString("o"),
+            elapsedSinceQueryStartSec = CurrentQueryStartTime >= 0f ? now - CurrentQueryStartTime : -1f,
+            elapsedSinceSpeechStopSec = CurrentSpeechStopTime >= 0f ? now - CurrentSpeechStopTime : -1f,
+            summaryText = summaryText
+        };
+
+        InferenceLogs.Add(entry);
+        Debug.Log(
+            $"[AgentLog][Turn {resolvedTurnId}] {label} @ t={now:F2}s ({entry.isoTimestampUtc}) " +
+            $"[+{entry.elapsedSinceQueryStartSec:F2}s from press]\n{summaryText}"
+        );
     }
 
     public GuideAgentBase GetAgent(GuideAgentSlot slot)

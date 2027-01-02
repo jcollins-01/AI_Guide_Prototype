@@ -107,6 +107,10 @@ public class UniversalStateAlignment : MonoBehaviour
     private const float AlignStartDelay = 0.2f;
     private const float AlignRepeatRate = 0.5f;
 
+    // Vars to track when the query has been transcribed
+    public event Action<string, AlignedStateFrame> OnQueryReady;
+    private string _lastNotifiedQuery = string.Empty;
+
     [Serializable]
     private class AlignedFrameDebugView
     {
@@ -431,6 +435,14 @@ public class UniversalStateAlignment : MonoBehaviour
             }
         }
 
+        // Telling the agents that query this state that a user query is transcribed
+        if (!string.IsNullOrWhiteSpace(frame.currentQuery) &&
+        !string.Equals(frame.currentQuery, _lastNotifiedQuery, StringComparison.Ordinal))
+            {
+                _lastNotifiedQuery = frame.currentQuery;
+                OnQueryReady?.Invoke(frame.currentQuery, frame);
+            }
+
         return LatestAlignedFrame;
     }
 
@@ -453,9 +465,6 @@ public class UniversalStateAlignment : MonoBehaviour
         {
             snapshot.isoTimestampUtc = DateTime.UtcNow.ToString("o");
         }
-
-        // TEMP
-        Debug.Log($"[UniversalState] testing bird's eye capture: {snapshot.birdsEyeImageBase64?.Length ?? -1}");
 
         LatestQuerySnapshot = snapshot;
 
