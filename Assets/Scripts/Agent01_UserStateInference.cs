@@ -194,7 +194,8 @@ public class Agent01_UserStateInference : GuideAgentBase
 
             if (broadcastInferenceToAgents)
             {
-                SendToAgent(targetAgentSlot, summaryNoteKey, LatestInferenceText);
+                // We need to send this agent's results specifically to agent 02, changed targetAgentSlot to GuideAgentSlot.UserNeedsIdentifier
+                SendToAgent(GuideAgentSlot.UserNeedsIdentifier, summaryNoteKey, LatestInferenceText);
             }
 
             return parsed;
