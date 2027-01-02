@@ -102,6 +102,13 @@ public class Agent01_UserStateInference : GuideAgentBase
 
     protected override void OnAgentInitialized()
     {
+        typeof(GuideAgentBase)
+        .GetField("agentSlot", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+        ?.SetValue(this, GuideAgentSlot.UserStateInference);
+        typeof(GuideAgentBase)
+            .GetField("agentLabel", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+            ?.SetValue(this, "Agent 1 (UserStateInference)");
+
         ResolveAlignment();
         if (stateAlignment != null)
             stateAlignment.OnQueryReady += HandleQueryReady;
